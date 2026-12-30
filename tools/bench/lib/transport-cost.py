@@ -2,6 +2,7 @@
 """Arithmetic of scripts/run-transport-cost-diagnostic.sh.
 
 transport-cost.py trial <trial-dir> <request-bytes> <rate> <clk-tck>   writes <trial-dir>/diagnostic.json
+transport-cost.py syscalls <dir> <requests per second>                 writes <dir>/syscalls-per-request.json
 transport-cost.py series <trial-dir>                                   writes <trial-dir>/series.csv from samples/*
 transport-cost.py summary <run-dir>                                    writes <run-dir>/DIAGNOSTIC.md
 transport-cost.py vhost <run-dir> <samples>                            adds the host's vhost time per request
@@ -20,6 +21,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 LABEL = "DIAGNOSTIC ONLY - not a benchmark result, not a comparison"
@@ -75,6 +77,39 @@ def target_cpus(directory, requests, clk_tck):
             "steal_pct": round(100 * d["steal"] / sum(d.values()), 3)}
 
 
+def perf_counts(directory):
+    """(seconds, calls of any kind, calls by name) of bench_count_syscalls."""
+    began, ended = map(int, open(os.path.join(directory, "perf-window")).read().split())
+    calls = {}
+    for line in open(os.path.join(directory, "perf.csv")):
+        f = line.strip().split(",")
+        if line.startswith("#") or len(f) < 5:
+            continue
+        if not f[0].isdigit():
+            sys.exit(f"ERROR: perf counted nothing for {f[2]}: {f[0]}")
+        if float(f[4]) < 99.9:
+            sys.exit(f"ERROR: perf counted {f[2]} for only {f[4]} % of the window")
+        calls[f[2].split(":")[1].replace("sys_enter_", "")] = int(f[0])
+    if "sys_enter" not in calls:
+        sys.exit("ERROR: perf.csv lacks raw_syscalls:sys_enter")
+    return (ended - began) / 1e6, calls.pop("sys_enter"), calls
+
+
+def calls_per_request(total, calls, requests):
+    by_name = {k: round(v / requests, 4) for k, v in sorted(calls.items(), key=lambda i: -i[1]) if v}
+    by_name["other"] = round((total - sum(calls.values())) / requests, 4)
+    return {"total": round(total / requests, 4), "by_name": by_name}
+
+
+def syscalls(directory, rate):
+    """The window after a measurement of run-entity-read-by-id.sh; requests from the driver's mean rate."""
+    seconds, total, calls = perf_counts(directory)
+    json.dump({"status": "measured", "window_seconds": round(seconds, 3), "requests_per_second": rate,
+               "note": "separate load after the measurement window; requests = the driver's mean rate over that load",
+               **calls_per_request(total, calls, rate * seconds)},
+              open(os.path.join(directory, "syscalls-per-request.json"), "w"), indent=2)
+
+
 def trial(directory, request_bytes, rate, clk_tck):
     seconds, http, before, after = delta(directory, "http", True)
     window0 = sockets(os.path.join(directory, "http-start.ss"))[0]
@@ -97,28 +132,17 @@ def trial(directory, request_bytes, rate, clk_tck):
     micros = lambda ticks: round(ticks / clk_tck * 1e6 / requests, 2)
 
     whole = target_cpus(directory, requests, clk_tck)
-    began, ended = map(int, open(os.path.join(directory, "perf-window")).read().split())
-    calls, elapsed = {}, (ended - began) / 1e6
-    for line in open(os.path.join(directory, "perf.csv")):
-        f = line.strip().split(",")
-        if line.startswith("#") or len(f) < 5:
-            continue
-        if not f[0].isdigit():
-            sys.exit(f"ERROR: perf counted nothing for {f[2]}: {f[0]}")
-        if float(f[4]) < 99.9:
-            sys.exit(f"ERROR: perf counted {f[2]} for only {f[4]} % of the window")
-        calls[f[2].split(":")[1].replace("sys_enter_", "")] = int(f[0])
-    if "sys_enter" not in calls:
-        sys.exit("ERROR: perf.csv lacks raw_syscalls:sys_enter")
+    elapsed, total, calls = perf_counts(directory)
     traced = achieved * elapsed
-    total = calls.pop("sys_enter")
     # Each segment with data leaves through a call of its own unless calls are batched in io_uring.
     if "io_uring_enter" not in {k for k, v in calls.items() if v} and \
             total / traced < 0.98 * (http["data_segs_out"] + (db["data_segs_out"] if db else 0)) / requests:
         sys.exit("ERROR: fewer system calls than segments sent; the two windows do not describe the same load")
-    by_name = {k: round(v / traced, 4) for k, v in sorted(calls.items(), key=lambda i: -i[1]) if v}
-    by_name["other"] = round((total - sum(calls.values())) / traced, 4)
-    meta = json.load(open(os.path.join(directory, "trial.json")))
+    meta, counters = json.load(open(os.path.join(directory, "trial.json"))), {}
+    ends = [os.path.join(directory, "thread-counters-" + n) for n in ("start", "end")]
+    if all(map(os.path.exists, ends)):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "thread-counters.py")
+        counters = {"thread_counters": json.loads(subprocess.check_output([sys.executable, script, "summary", *ends, str(requests)]))}
     json.dump({
         "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
         "comparison_eligible": False, **meta,
@@ -128,9 +152,9 @@ def trial(directory, request_bytes, rate, clk_tck):
         "client_connections": len(after), "db_connections": [len(db_before), len(db_after)] if db else None,
         "client_side_per_request": per_request(http, requests),
         "database_side_per_request": per_request(db, requests) if db else None,
-        "syscalls_per_request": {"total": round(total / traced, 4), "by_name": by_name},
+        "syscalls_per_request": calls_per_request(total, calls, traced),
         "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},
-        "target_cpus": whole,
+        "target_cpus": whole, **counters,
     }, open(os.path.join(directory, "diagnostic.json"), "w"), indent=2)
 
 
@@ -228,6 +252,8 @@ def summary(directory):
 
 if sys.argv[1] == "trial":
     trial(sys.argv[2], *map(int, sys.argv[3:6]))
+elif sys.argv[1] == "syscalls":
+    syscalls(sys.argv[2], float(sys.argv[3]))
 elif sys.argv[1] == "series":
     series(sys.argv[2])
 elif sys.argv[1] == "vhost":

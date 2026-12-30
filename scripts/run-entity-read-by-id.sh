@@ -87,6 +87,8 @@ JFR_LIB="${REPO_ROOT}/tools/bench/lib/jfr.sh"
 RESOURCE_SAMPLER_LIB="${REPO_ROOT}/tools/bench/lib/resource-sampler.sh"
 # shellcheck source=/dev/null
 [[ -f "$RESOURCE_SAMPLER_LIB" ]] && source "$RESOURCE_SAMPLER_LIB"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/thread-counters.sh"
 OS_SAMPLER_LIB="${REPO_ROOT}/tools/bench/lib/os-sampler.sh"
 # shellcheck source=/dev/null
 [[ -f "$OS_SAMPLER_LIB" ]] && source "$OS_SAMPLER_LIB"
@@ -578,6 +580,13 @@ fi
 # database and/or the load driver run on the named hosts; or, with
 # BENCH_ORCHESTRATOR_ROLE=loadgen, the runner is on the load-generator host.
 bench_roles_configure "$REPO_ROOT" || exit 1
+# BENCH_SYSCALL_WINDOW_SECONDS=N: after the measurement and its collection, a load of its own under which
+# the target's system calls are counted for N seconds. The measurement window is not touched.
+SYSCALL_WINDOW_SECONDS="${BENCH_SYSCALL_WINDOW_SECONDS:-0}"
+if [[ ! "$SYSCALL_WINDOW_SECONDS" =~ ^[0-9]+$ ]] || [[ "$SYSCALL_WINDOW_SECONDS" != "0" && ( "$BENCH_ROLE_SUT_REMOTE" != "1" || "$DRIVER" != "wrk" ) ]]; then
+  echo "ERROR: BENCH_SYSCALL_WINDOW_SECONDS takes whole seconds and needs BENCH_ORCHESTRATOR_ROLE=loadgen and --driver wrk." >&2
+  exit 1
+fi
 if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
   if [[ -z "$TARGET_ARM" && "$BOOT_VERIFY_ONLY_SET" != "1" ]]; then
     echo "ERROR: BENCH_ORCHESTRATOR_ROLE=loadgen measures a kernel-version axis arm only: set --target-arm." >&2
@@ -1051,6 +1060,7 @@ if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
     if [[ -n "$TARGET_ARM" ]]; then
       _arm_paths="$(bench_role_sut_agent check-arm "$TARGET_ARM")" || exit 1
       ARM_JAVA_HOME="${_arm_paths%%$'\t'*}"
+      [[ "$SYSCALL_WINDOW_SECONDS" == "0" ]] || bench_role_sut_agent syscalls-check || exit 1
     fi
   fi
 fi
@@ -1477,6 +1487,24 @@ verify_backend_mode_evidence() {
 mark_run_phase() {
   [[ -n "${OUTPUT_DIR:-}" ]] || return 0
   printf '%s %s\n' "$1" "$(date +%s%3N)" > "${OUTPUT_DIR}/phase.state" 2>/dev/null || true
+}
+
+# The result of the trial does not depend on this step: a failure is recorded, not fatal.
+count_syscalls_after_measurement() {
+  local seconds=$((SYSCALL_WINDOW_SECONDS + 15)) log="$OUTPUT_DIR/syscall-window-driver.log" load why="" rate remote="${SUT_TRIAL_DIR}-syscalls"
+  local -a driver=(wrk -t "$THREADS" -c "$CONNECTIONS" -d "${seconds}s" --script "$SCENARIO_DIR/wrk.lua" --latency "$BASE_URL$ENTITY_READ_ENDPOINT_PATH")
+  bash -c "$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" "${driver[@]}")" > "$log" 2>&1 &
+  load=$!
+  sleep 10
+  bench_role_sut_agent syscalls "$TARGET_APP_PID" "$remote" "$SYSCALL_WINDOW_SECONDS" || why="perf failed on the SUT host"
+  wait "$load" || why="${why:-the load driver failed}"
+  [[ -n "$why" ]] || bench_role_pull sut "$remote" "$OUTPUT_DIR" || why="the counts could not be collected"
+  rate="$(sed -n 's/^Requests\/sec:[[:space:]]*//p' "$log")"
+  [[ -n "$why" || -n "$rate" ]] || why="the load driver printed no rate"
+  [[ -n "$why" ]] || python3 tools/bench/lib/transport-cost.py syscalls "$OUTPUT_DIR" "$rate" || why="the counts are unusable"
+  [[ -z "$why" ]] && return 0
+  jq -n --arg why "$why" '{status: "not_measured", reason: $why}' > "$OUTPUT_DIR/syscalls-per-request.json"
+  return 1
 }
 
 cleanup() {
@@ -2024,6 +2052,7 @@ elif command -v bench_start_resource_sampler >/dev/null 2>&1; then
   fi
   if [[ -n "$RESOURCE_TARGET_PID" && -d "/proc/$RESOURCE_TARGET_PID" ]]; then
     echo "[step 6.6/9] Starting target resource sampler for pid=$RESOURCE_TARGET_PID"
+    bench_thread_counters "$RESOURCE_TARGET_PID" "$OUTPUT_DIR/thread-counters-start"
     bench_start_resource_sampler "$RESOURCE_TARGET_PID" "$RESOURCE_SAMPLES_CSV"
   else
     echo "[step 6.6/9] WARN: target pid not resolved (external/native?); resource-metrics.json will record pid-undetected"
@@ -2234,6 +2263,7 @@ fi
 # is still alive, before cleanup tears it down).
 if command -v bench_stop_resource_sampler >/dev/null 2>&1; then
   bench_stop_resource_sampler || true
+  [[ -z "$RESOURCE_TARGET_PID" ]] || bench_thread_counters "$RESOURCE_TARGET_PID" "$OUTPUT_DIR/thread-counters-end"
 fi
 if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
   bench_role_sut_agent sampler-stop "$SUT_TRIAL_DIR" || true
@@ -2279,7 +2309,11 @@ if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
   bench_role_sut_agent collect "$TARGET_APP_PID" "$SUT_TRIAL_DIR" || true
   bench_role_pull sut "$SUT_TRIAL_DIR" "$OUTPUT_DIR" \
     || { echo "ERROR: the sampler's files could not be collected from the SUT host" >&2; exit 1; }
-  rm -f "$OUTPUT_DIR/.sampler-start"
+  rm -f "$OUTPUT_DIR/.sampler-start" "$OUTPUT_DIR/.target-pid"
+  if [[ "$SYSCALL_WINDOW_SECONDS" != "0" ]]; then
+    echo "[step 7.6/9] Counting system calls for ${SYSCALL_WINDOW_SECONDS} s under a separate load"
+    count_syscalls_after_measurement || echo "WARN: system calls were not counted, see $OUTPUT_DIR/syscalls-per-request.json" >&2
+  fi
 elif command -v bench_summarize_resource_samples >/dev/null 2>&1 && [[ -f "$RESOURCE_SAMPLES_CSV" ]]; then
   echo "[step 7.5/9] Summarizing target resource usage -> $RESOURCE_METRICS_JSON"
   bench_summarize_resource_samples "$RESOURCE_SAMPLES_CSV" "$RESOURCE_METRICS_JSON" || true
@@ -2701,6 +2735,15 @@ jq -n \
       manifest_version: $seed_manifest_version
     }
   }' > "$REPRO_FILE"
+if [[ "$SYSCALL_WINDOW_SECONDS" != "0" ]]; then
+  jq --argjson seconds "$SYSCALL_WINDOW_SECONDS" --arg status "$(jq -r '.status' "$OUTPUT_DIR/syscalls-per-request.json" 2>/dev/null || echo not_measured)" \
+    '. + {syscall_count_window: {seconds: $seconds, position: "after_measurement", status: $status}}' "$REPRO_FILE" > "$REPRO_FILE.tmp" \
+    && mv "$REPRO_FILE.tmp" "$REPRO_FILE"
+fi
+if [[ -f "$OUTPUT_DIR/thread-counters-end" && "${_LOAD_COMPLETED_REQUESTS:-}" =~ ^[0-9]+$ ]]; then
+  python3 tools/bench/lib/thread-counters.py summary "$OUTPUT_DIR"/thread-counters-{start,end} "$_LOAD_COMPLETED_REQUESTS" \
+    > "$OUTPUT_DIR/thread-counters.json" || true
+fi
 
 jq -n \
   --arg throughput_rps "${THROUGHPUT_RPS:-}" \

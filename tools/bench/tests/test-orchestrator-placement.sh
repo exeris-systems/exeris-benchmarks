@@ -41,6 +41,8 @@ sleep 0.2
 (( $(grep -c '^[0-9]' "$T/trial/resource-samples.csv") >= 3 )) || fail "fewer than 3 samples"
 jq -e '.status == "measured" and .cpu_seconds > 0 and .share_of_host_cpu_pct > 0 and .lifetime_seconds > 3' \
   "$T/trial/resource-sampler-cost.json" >/dev/null || fail "sampler cost: $(cat "$T/trial/resource-sampler-cost.json")"
+python3 tools/bench/lib/thread-counters.py summary "$T/trial/thread-counters-start" "$T/trial/thread-counters-end" 1 \
+  | jq -e '.status == "measured"' >/dev/null || fail "the sampler left no thread counters"
 tools/bench/sut-agent.sh collect "$BUSY" "$T/trial" >/dev/null
 jq -e '.cpu_time_seconds > 1' "$T/trial/resource-metrics.json" >/dev/null || fail "resource-metrics.json holds no CPU time"
 tools/bench/sut-agent.sh alive "$BUSY" || fail "alive: a running process is reported dead"

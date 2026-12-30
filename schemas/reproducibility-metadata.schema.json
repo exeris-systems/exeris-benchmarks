@@ -118,6 +118,17 @@
       "type": "string",
       "description": "Optional wiring model classification for scenarios that differ by transport or in-process pipeline wiring",
       "examples": ["embedded-channel-pipeline", "socket-loopback"]
+    },
+    "syscall_count_window": {
+      "type": "object",
+      "description": "Present when the target's system calls were counted under a separate load after the measurement window",
+      "properties": {
+        "seconds": {"type": "integer", "minimum": 1},
+        "position": {"const": "after_measurement"},
+        "status": {"enum": ["measured", "not_measured"]}
+      },
+      "required": ["seconds", "position", "status"],
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

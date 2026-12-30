@@ -25,23 +25,32 @@
 #          --db-host NAME  --driver-host NAME  (then --db-cpus and --driver-cpus default to 0-7)
 #          --samples N   one Exeris process, N samples 30 s apart under one uninterrupted load, in place of
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
+#          --servers LIST  in place of "exeris-0.13.2 quarkus-tuned"; one round runs the list once, every
+#                        second round in reverse. exeris-0.11.0 and exeris-0.12.0 are known too.
+#          --pin-threads FILE  Exeris only: after the warm-up, pin threads. Lines "<name>#<n> <guest CPUs>",
+#                        n in order of thread id among threads of that name, as in thread-placement.json
+#
+# Every trial also records each thread's context switches, migrations and allowed CPUs, read from /proc at
+# both ends of the CPU window (thread-counters.json), and the CPU each thread was last on, read every
+# second (thread-placement.json; the physical cores come from guest_cpu_to_host_cpu in the host facts).
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 REPO_ROOT="$PWD"
 source tools/bench/lib/hardware-profile-policy.sh
 source tools/bench/lib/target-arm.sh
+source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN=""
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
-    --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -75,20 +84,28 @@ contract() { jq -r --arg c "$CONTRACT" ".fixed_contracts[\$c].$1" scenarios/enti
 ENDPOINT="$(contract endpoint)"; URL_PATH="${ENDPOINT#GET }"
 THREADS="$(contract threads)" CONNECTIONS="$(contract connections)"
 
-declare -A PORT=([exeris-0.13.2]=9030 [quarkus-tuned]=9003)
-declare -A ENV_FILE=([exeris-0.13.2]=runtime/drivers/env/exeris-k0132-j25.env [quarkus-tuned]=runtime/drivers/env/quarkus-tuned.env)
-declare -A JAR=([exeris-0.13.2]=targets/_staging/exeris-community-app-k0.13.2-r25.jar
+declare -A PORT=([exeris-0.11.0]=9023 [exeris-0.12.0]=9029 [exeris-0.13.2]=9030 [quarkus-tuned]=9003)
+declare -A ENV_FILE=([exeris-0.11.0]=runtime/drivers/env/exeris-k0110-j25.env [exeris-0.12.0]=runtime/drivers/env/exeris-k0120-j25.env
+  [exeris-0.13.2]=runtime/drivers/env/exeris-k0132-j25.env [quarkus-tuned]=runtime/drivers/env/quarkus-tuned.env)
+declare -A JAR=([exeris-0.11.0]=targets/_staging/exeris-community-app-k0.11.0-r25.jar
+  [exeris-0.12.0]=targets/_staging/exeris-community-app-k0.12.0-r25.jar [exeris-0.13.2]=targets/_staging/exeris-community-app-k0.13.2-r25.jar
   [quarkus-tuned]=targets/quarkus-benchmark-app-tuned/target/quarkus-benchmark-app-tuned-1.0.0-SNAPSHOT-runner.jar)
-for s in "${!JAR[@]}"; do [[ -f "${JAR[$s]}" ]] || die "missing jar ${JAR[$s]}"; done
-
-EVENTS=raw_syscalls:sys_enter
-for call in read write readv writev recvfrom sendto recvmsg sendmsg epoll_wait epoll_pwait epoll_pwait2 epoll_ctl \
-  poll ppoll futex io_uring_enter sched_yield clock_nanosleep madvise mprotect; do
-  sudo test -d "/sys/kernel/tracing/events/syscalls/sys_enter_${call}" && EVENTS+=",syscalls:sys_enter_${call}"
+read -r -a SERVER_LIST <<< "$SERVERS"
+(( ${#SERVER_LIST[@]} )) || die "--servers is empty"
+(( SAMPLES == 0 )) || SERVER_LIST=(exeris-0.13.2)
+for s in "${SERVER_LIST[@]}"; do
+  [[ -n "${JAR[$s]:-}" ]] || die "unknown server $s"
+  [[ -f "${JAR[$s]}" ]] || die "missing jar ${JAR[$s]}"
+  [[ -z "$PIN" || "$s" == exeris-* ]] || die "--pin-threads is for Exeris"
 done
+[[ -z "$PIN" || -r "$PIN" ]] || die "cannot read $PIN"
 
-PID="" DRIVER_PID=""
+EVENTS="$(bench_syscall_events)"
+
+PID="" DRIVER_PID="" WATCH_PID=""
 stop_trial() {
+  [[ -z "$WATCH_PID" ]] || { kill "$WATCH_PID" 2>/dev/null || true; wait "$WATCH_PID" 2>/dev/null || true; }
+  WATCH_PID=""
   [[ -z "$DRIVER_PID" ]] || { kill "$DRIVER_PID" 2>/dev/null || true; wait "$DRIVER_PID" 2>/dev/null || true; }
   [[ -z "$DRIVER_HOST" ]] || on "$DRIVER_HOST" pkill -x wrk2 || true
   [[ -z "$PID" ]] || bench_arm_stop "$PID"
@@ -96,18 +113,32 @@ stop_trial() {
 }
 trap 'stop_trial; on "$DB_HOST" sudo -n systemctl stop postgresql@16-main' EXIT
 
-count_syscalls() {  # <dir> <seconds>
-  # The window is timed by the command perf waits for: with -p, perf adds its duration_time up over threads.
-  sudo -n perf stat -x, -o "$1/perf.csv" -e "$EVENTS" -p "$PID" -- \
-    bash -c 'echo "${EPOCHREALTIME//[!0-9]/}"; sleep "$1"; echo "${EPOCHREALTIME//[!0-9]/}"' _ "$2" > "$1/perf-window"
-  sudo -n chown "$(id -u)" "$1/perf.csv"
+watch_threads() {  # <dir>: one read of /proc a second until stopped
+  while [[ -d "/proc/$PID" ]]; do
+    { echo "at ${EPOCHREALTIME//[!0-9]/}"; cat "/proc/$PID"/task/*/stat; } 2>/dev/null || true
+    sleep 1
+  done > "$1/threads-watch"
+}
+
+pin_threads() {  # <dir>
+  local want cpus tid
+  while read -r want cpus; do
+    [[ -n "$want" ]] || continue
+    tid="$(for t in /proc/"$PID"/task/*; do printf '%s %s\n' "${t##*/}" "$(cat "$t/comm")"; done | sort -n \
+      | awk -v name="${want%#*}" -v n="${want##*#}" '{ id = $1; sub(/^[0-9]+ /, "") } $0 == name && ++k == n { print id }')"
+    [[ -n "$tid" ]] || die "no thread $want"
+    taskset -pc "$cpus" "$tid" >> "$1/pinned.log" || die "cannot pin $want"
+  done < "$PIN"
+  cp "$PIN" "$1/pinned.conf"
 }
 
 snapshot() {  # <dir> <start|end>
+  [[ "$2" == end ]] || bench_thread_counters "$PID" "$1/thread-counters-start"
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "sport = :$port" | sed 's/^/ESTAB /'; } > "$1/http-$2.ss"
   cat "/proc/$PID/stat" > "$1/stat-$2"
   grep '^cpu[0-9]' /proc/stat > "$1/cpus-$2"; cat "/proc/$PID"/task/*/stat > "$1/threads-$2" 2>/dev/null || true
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "dport = :5432" | sed 's/^/ESTAB /'; } > "$1/db-$2.ss"
+  [[ "$2" == start ]] || bench_thread_counters "$PID" "$1/thread-counters-end"
 }
 
 trial() {  # <server> <number>
@@ -150,6 +181,7 @@ trial() {  # <server> <number>
   drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "wrk2 failed, see $dir/wrk2-warmup.log"
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
+  [[ -z "$PIN" ]] || pin_threads "$dir"
   # wrk2 calibrates for its first 10 s.
   local load=$((12 + WINDOW + SYSCALL_WINDOW + 5)) request_bytes i at one
   (( SAMPLES == 0 )) || load=$((12 + 30 * SAMPLES + 5))
@@ -166,7 +198,7 @@ trial() {  # <server> <number>
       snapshot "$one" start; sleep 18; snapshot "$one" end
       # The pool closes and opens connections over a long run, so segments to PostgreSQL are left out.
       rm -f "$one/db-start.ss" "$one/db-end.ss"
-      count_syscalls "$one" 9
+      bench_count_syscalls "$PID" "$one" 9 "$EVENTS"
       at=$((at + 30)); (( at <= SECONDS )) || sleep $((at - SECONDS))
     done
     wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
@@ -179,19 +211,26 @@ trial() {  # <server> <number>
     stop_trial
     return
   fi
+  watch_threads "$dir" & WATCH_PID=$!
   snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
-  count_syscalls "$dir" "$SYSCALL_WINDOW"
+  kill "$WATCH_PID" 2>/dev/null || true; wait "$WATCH_PID" 2>/dev/null || true; WATCH_PID=""
+  bench_count_syscalls "$PID" "$dir" "$SYSCALL_WINDOW" "$EVENTS"
   wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
   DRIVER_PID=""
   ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
   jq -n --argjson from "$(sed -n '1s/at //p' "$dir/http-start.ss")" --argjson to "${EPOCHREALTIME//[!0-9]/}" \
     '{host_window_us: [$from, $to]}' > "$dir/guest-window.json"
   python3 tools/bench/lib/transport-cost.py trial "$dir" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"
+  [[ -z "$CORES" ]] || python3 tools/bench/lib/thread-counters.py placement "$dir" "$CORES"
   stop_trial
 }
 
 [[ -r "${BENCH_HOST_FACTS_FILE:-}" ]] || die "BENCH_HOST_FACTS_FILE names no host-facts file (runtime/env/lab-pve-vm-amd64.loopback.host-facts.example.json)"
+# guest CPU = physical core of the host; the SMT sibling of host core n is CPU n + cores
+CORES="$(jq -r '(.hypervisor_host.cores // 0) as $n | [.guests[] | select(.role == "all" or .role == "sut")][0].guest_cpu_to_host_cpu // {}
+  | to_entries | map("\(.key)=\(if $n > 0 then .value % $n else .value end)") | join(",")' "$BENCH_HOST_FACTS_FILE")"
 mkdir -p "$OUT"
+lscpu -e=CPU,CORE,SOCKET,CACHE > "$OUT/guest-cpus.txt" || true
 scripts/capture-env.sh --profile "$PROFILE" --topology "$TOPOLOGY" > "$OUT/env.json"
 jq -n '{claim_status: "non_eligible", reason: "diagnostic_only", final_reason: "diagnostic_only",
   rejection_codes: ["DIAGNOSTIC_ONLY"]}' > "$OUT/claim-status.json"
@@ -208,8 +247,8 @@ if (( SAMPLES > 0 )); then
   exit 0
 fi
 for ((round = 1; round <= ROUNDS; round++)); do
-  order=(exeris-0.13.2 quarkus-tuned)
-  (( round % 2 )) || order=(quarkus-tuned exeris-0.13.2)
+  order=("${SERVER_LIST[@]}")
+  (( round % 2 )) || { order=(); for s in "${SERVER_LIST[@]}"; do order=("$s" "${order[@]}"); done; }
   for server in "${order[@]}"; do n=$((n + 1)); trial "$server" "$n"; done
 done
 python3 tools/bench/lib/transport-cost.py summary "$OUT"

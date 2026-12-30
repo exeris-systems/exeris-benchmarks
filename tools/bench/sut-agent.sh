@@ -12,6 +12,8 @@
 #   sampler-start <pid> <dir>         resource sampler -> <dir>/resource-samples.csv
 #   sampler-stop <dir>                stops it and writes <dir>/resource-sampler-cost.json
 #   collect <pid> <dir>               resource-metrics.json and the footprint snapshot, target still alive
+#   syscalls-check                    fails when system calls cannot be counted here (perf, passwordless sudo)
+#   syscalls <pid> <dir> <seconds>    counts them, under a load of its own after the measurement
 #   alive <pid>
 #   stop-arm <pid>
 #   stop-all-arms                     every arm of the manifest, by its env file's EXTERNAL_STOP_CMD
@@ -24,6 +26,8 @@ cd "$REPO_ROOT"
 source tools/bench/lib/target-arm.sh
 # shellcheck source=/dev/null
 source tools/bench/lib/resource-sampler.sh
+# shellcheck source=/dev/null
+source tools/bench/lib/thread-counters.sh
 set -e
 
 ARMS=runtime/drivers/kernel-version-axis-arms.json
@@ -54,6 +58,8 @@ case "$command" in
   sampler-start)
     [[ -d "/proc/$1" ]] || { echo "ERROR: no process $1" >&2; exit 1; }
     mkdir -p "$2"
+    bench_thread_counters "$1" "$2/thread-counters-start"
+    echo "$1" > "$2/.target-pid"
     epoch_ms > "$2/.sampler-start"
     # exec, not a redirection of the call: bash would leave a copy of this stdout open in the
     # sampler, and the SSH command would not return.
@@ -69,6 +75,7 @@ case "$command" in
     ticks="$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | awk '{ print $12 + $14, $13 + $15 }' || true)"
     ended="$(epoch_ms)"
     kill "$pid" >/dev/null 2>&1 || true
+    bench_thread_counters "$(cat "$1/.target-pid")" "$1/thread-counters-end"
     jq -n --arg ticks "$ticks" --argjson started "$(cat "$1/.sampler-start")" --argjson ended "$ended" \
       --argjson clk_tck "$(getconf CLK_TCK)" --argjson cpus "$(nproc)" --arg host "$(uname -n)" '
       {scope: "CPU time of the resource sampler on the SUT host (its shell and the commands it runs) from its start before the measurement window to its stop after it",
@@ -88,6 +95,14 @@ case "$command" in
       bench_capture_footprint_snapshot "$1" "$2" "measurement-end" || true
       bench_augment_resource_metrics_with_jvm_breakdown "$1" "$2/resource-metrics.json" || true
     fi
+    ;;
+  syscalls-check)
+    sudo -n perf stat -x, -e raw_syscalls:sys_enter -- true >/dev/null 2>&1 \
+      || { echo "ERROR: perf cannot count system calls here: install linux-tools-$(uname -r); sudo must not ask for a password" >&2; exit 1; }
+    ;;
+  syscalls)
+    mkdir -p "$2"
+    bench_count_syscalls "$1" "$2" "$3" "$(bench_syscall_events)"
     ;;
   alive)    kill -0 "$1" 2>/dev/null ;;
   stop-arm) bench_arm_stop "$1" ;;

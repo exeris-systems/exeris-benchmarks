@@ -36,7 +36,8 @@
 # Request errors are printed per arm and contract from every trial that has a result.json, by kind and
 # whatever the step's status: a step that request errors keep out of the deltas still counts here.
 # Each repeat's own values follow the pooled figures of a leg, one line per trial. Futex calls per request
-# come from a trial's syscalls-per-request.json; without the file the column reads "-".
+# come from a trial's syscalls-per-request.json, voluntary context switches from its
+# thread-counters.json; without the file the column reads "-".
 # A trial with an erratum.json makes its step unusable.
 # Usable leg steps that are not comparison_eligible are listed as excluded with their reasons.
 # Usable debug-contract and single-arm steps are also printed as levels per arm. Unusable steps are
@@ -339,6 +340,7 @@ def read_trial(trial, result, fallback_target, order):
     gates = load_optional(os.path.join(trial, "role-gates.json")) or {}
     cost = load_optional(os.path.join(trial, "orchestrator-cost.json")) or {}
     virtio = load_optional(os.path.join(trial, "host-virtio-cpu.json")) or {}
+    threads = load_optional(os.path.join(trial, "thread-counters.json")) or {}
     calls = load_optional(os.path.join(trial, "syscalls-per-request.json")) or {}
     loadgen = ((gates.get("host_cpu") or {}).get("roles") or {}).get("loadgen") or {}
     cpu, requests = resources.get("cpu_time_seconds"), metrics.get("total_requests")
@@ -351,7 +353,8 @@ def read_trial(trial, result, fallback_target, order):
              "p99_us": metrics.get("latency_p99_us"), "err_pct": metrics.get("error_rate_pct"),
              "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
              "rss_mb": rss_mb}
-    sample = {"order": order, "futex_per_req": (calls.get("by_name") or {}).get("futex"), "rps": entry["rps"], "p50_us": entry["p50_us"],
+    sample = {"order": order, "futex_per_req": (calls.get("by_name") or {}).get("futex"),
+              "switches_per_req": threads.get("voluntary_per_request"), "rps": entry["rps"], "p50_us": entry["p50_us"],
               "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
               "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
               "steal_pct": (gates.get("gates", {}).get("guest_steal") or {}).get("max_steal_pct"),
@@ -530,7 +533,7 @@ def print_exploratory():
     def repeat_lines(by_target):
         columns = (("rps", "rps", 0), ("p50 us", "p50_us", 0), ("CPU/req", "cpu_us_per_req", 1),
                    ("user", "user_us_per_req", 1), ("system", "system_us_per_req", 1),
-                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("RSS MB", "rss_mb", 1))
+                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1))
         print("    each repeat (us per request; # = position in the step):")
         print(f"      {'run':<7}{'order':<7}{'#':<3}{'arm':<5}" + "".join(f"{name:>11}" for name, _, _ in columns))
         lines = [(arm_of_target.get(t, {}).get("arm", "?"), s) for t, group in by_target.items() for s in group]

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "applies_to": "result.json",
+  "erratum_pr": 39,
+  "recorded_on": "2026-12-30",
+  "disposition": "latency_censored",
+  "defect": "Socket errors were counted as 0 in metrics.total_errors and metrics.error_rate_pct.",
+  "recorded_total_errors": 110,
+  "corrected": {
+    "socket_errors": {
+      "connect": 0,
+      "read": 0,
+      "write": 0,
+      "timeout": 3881
+    },
+    "non_2xx_responses": 110,
+    "total_errors": 3991,
+    "error_rate_pct": 0.118061
+  },
+  "note": "Responses over wrk's 2 s limit are missing from the latency histogram. Maximum and every percentile at or above p99.9 are not measured. Throughput and CPU per request are unaffected."
+}

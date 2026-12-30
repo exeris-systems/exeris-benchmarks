@@ -32,6 +32,17 @@ jq -e '.samples == 4 and (.threads | keys) == ["w#1", "w#2"] and .same_core["w#1
   and .threads["w#1"].moves_between_samples == 0 and .threads["w#2"].moves_between_samples == 3' "$T/p/thread-placement.json" >/dev/null \
   || fail "placement: $(cat "$T/p/thread-placement.json")"
 
+python3 - "$P" <<'PY' || fail "selectors"
+import json, select, socket, subprocess, os, sys
+srv = socket.create_server(("127.0.0.1", 0)); port = srv.getsockname()[1]
+ends = [socket.create_connection(("127.0.0.1", port)) for _ in range(3)]
+got = [srv.accept()[0] for _ in range(3)]
+a, b = select.epoll(), select.epoll()
+a.register(got[0]); a.register(got[1]); b.register(got[2]); b.register(srv)
+r = json.loads(subprocess.check_output([*sys.argv[1].split(), "selectors", str(os.getpid()), str(port)]))
+assert sorted((e["client_connections"], e["other"]) for e in r["epolls"]) == [(1, 1), (2, 0)], r
+PY
+
 mkdir "$T/s"; printf '%s\n' "1000,,raw_syscalls:sys_enter,1,100.00,," "300,,syscalls:sys_enter_futex,1,100.00,," > "$T/s/perf.csv"
 printf '%s\n' 1000000 3000000 > "$T/s/perf-window"
 python3 tools/bench/lib/transport-cost.py syscalls "$T/s" 50

@@ -25,6 +25,11 @@
 #          --db-host NAME  --driver-host NAME  (then --db-cpus and --driver-cpus default to 0-7)
 #          --samples N   one Exeris process, N samples 30 s apart under one uninterrupted load, in place of
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
+#          --reconnect 1  with --samples N: N windows of --window and --syscall-window seconds, each under a
+#                        wrk2 process of its own, so with new connections to the same Exeris process
+#          --jfr 1       with --samples: JIT compilations and deoptimisations from the start (jit.jfr)
+#          --futex-above X --tries N  with --samples: go on only with a process whose first sample shows more
+#                        than X futex calls per request; otherwise start another, at most N
 #          --servers LIST  in place of "exeris-0.13.2 quarkus-tuned"; one round runs the list once, every
 #                        second round in reverse. exeris-0.11.0 and exeris-0.12.0 are known too.
 #          --pin-threads FILE  Exeris only: after the warm-up, pin threads. Lines "<name>#<n> <guest CPUs>",
@@ -43,14 +48,15 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN=""
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 FUTEX_ABOVE="" TRIES=1
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
-    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;;
+    --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -98,6 +104,7 @@ for s in "${SERVER_LIST[@]}"; do
   [[ -f "${JAR[$s]}" ]] || die "missing jar ${JAR[$s]}"
   [[ -z "$PIN" || "$s" == exeris-* ]] || die "--pin-threads is for Exeris"
 done
+(( SAMPLES > 0 )) || [[ "$RECONNECT$JFR$FUTEX_ABOVE" == 00 ]] || die "--reconnect, --jfr and --futex-above need --samples"
 [[ -z "$PIN" || -r "$PIN" ]] || die "cannot read $PIN"
 
 EVENTS="$(bench_syscall_events)"
@@ -133,12 +140,32 @@ pin_threads() {  # <dir>
 }
 
 snapshot() {  # <dir> <start|end>
+  [[ "$2" == end ]] || python3 tools/bench/lib/thread-counters.py selectors "$PID" "$port" > "$1/selectors.json" || true
   [[ "$2" == end ]] || bench_thread_counters "$PID" "$1/thread-counters-start"
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "sport = :$port" | sed 's/^/ESTAB /'; } > "$1/http-$2.ss"
   cat "/proc/$PID/stat" > "$1/stat-$2"
   grep '^cpu[0-9]' /proc/stat > "$1/cpus-$2"; cat "/proc/$PID"/task/*/stat > "$1/threads-$2" 2>/dev/null || true
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "dport = :5432" | sed 's/^/ESTAB /'; } > "$1/db-$2.ss"
   [[ "$2" == start ]] || bench_thread_counters "$PID" "$1/thread-counters-end"
+}
+
+sample_dir() {  # <trial dir> <number>: creates it and prints it
+  local one; one="$1/samples/$(printf '%03d' "$2")"; mkdir -p "$one"
+  jq --argjson i "$2" '. + {sample: $i}' "$1/trial.json" > "$one/trial.json"
+  echo "$one"
+}
+
+finish_series() {  # <trial dir> <request bytes>
+  local one
+  if [[ "$JFR" == 1 ]]; then
+    "$JDK25_HOME/bin/jcmd" "$PID" JFR.stop name=jit "filename=$(realpath "$1")/jit.jfr" > "$1/jfr-stop.log" || die "no JFR recording"
+  fi
+  stop_trial
+  for one in "$1"/samples/*; do
+    python3 tools/bench/lib/transport-cost.py trial "$one" "$2" "$RATE" "$(getconf CLK_TCK)"
+  done
+  python3 tools/bench/lib/transport-cost.py series "$1"
+  [[ -z "$CORES" || ! -f "$1/threads-watch" ]] || python3 tools/bench/lib/thread-counters.py placement "$1" "$CORES"
 }
 
 trial() {  # <server> <number>
@@ -178,37 +205,66 @@ trial() {  # <server> <number>
       body_sha256: $body, jar_sha256: $jar, command_line: $cmdline}' > "$dir/trial.json"
 
   drive() { on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
+  if [[ "$JFR" == 1 ]]; then
+    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><configuration version="2.0">' \
+      '<event name="jdk.Compilation"><setting name="enabled">true</setting><setting name="threshold">0 ms</setting></event>' \
+      '<event name="jdk.Deoptimization"><setting name="enabled">true</setting><setting name="stackTrace">true</setting></event>' \
+      '</configuration>' > "$dir/jit.jfc"
+    "$JDK25_HOME/bin/jcmd" "$PID" JFR.start name=jit "settings=$(realpath "$dir")/jit.jfc" > "$dir/jfr-start.log" || die "JFR did not start"
+  fi
   drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "wrk2 failed, see $dir/wrk2-warmup.log"
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"
   # wrk2 calibrates for its first 10 s.
   local load=$((12 + WINDOW + SYSCALL_WINDOW + 5)) request_bytes i at one
-  (( SAMPLES == 0 )) || load=$((12 + 30 * SAMPLES + 5))
   # wrk2 sends the request line, the Host header with the port, and nothing else.
   request_bytes="$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)"
+  if (( RECONNECT )); then
+    for ((i = 1; i <= SAMPLES; i++)); do
+      one="$(sample_dir "$dir" "$i")"
+      drive "$load" > "$one/wrk2.log" 2>&1 &
+      DRIVER_PID=$!
+      sleep 12
+      snapshot "$one" start; sleep "$WINDOW"; snapshot "$one" end
+      rm -f "$one/db-start.ss" "$one/db-end.ss"
+      bench_count_syscalls "$PID" "$one" "$SYSCALL_WINDOW" "$EVENTS"
+      wait "$DRIVER_PID" || die "wrk2 failed, see $one/wrk2.log"
+      DRIVER_PID=""
+      ! grep -E "Socket errors|Non-2xx" "$one/wrk2.log" || die "the load driver saw errors"
+      sleep 5
+    done
+    finish_series "$dir" "$request_bytes"
+    return
+  fi
+  (( SAMPLES == 0 )) || load=$((12 + 30 * SAMPLES + 5))
   drive "$load" > "$dir/wrk2.log" 2>&1 &
   DRIVER_PID=$!
   sleep 12
   if (( SAMPLES > 0 )); then
+    watch_threads "$dir" & WATCH_PID=$!
     at=$SECONDS
     for ((i = 1; i <= SAMPLES; i++)); do
-      one="$dir/samples/$(printf '%03d' "$i")"; mkdir -p "$one"
-      jq --argjson i "$i" '. + {sample: $i}' "$dir/trial.json" > "$one/trial.json"
+      one="$(sample_dir "$dir" "$i")"
       snapshot "$one" start; sleep 18; snapshot "$one" end
       # The pool closes and opens connections over a long run, so segments to PostgreSQL are left out.
       rm -f "$one/db-start.ss" "$one/db-end.ss"
       bench_count_syscalls "$PID" "$one" 9 "$EVENTS"
+      if [[ "$i" == 1 && -n "$FUTEX_ABOVE" ]]; then
+        python3 tools/bench/lib/transport-cost.py trial "$one" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"
+        if jq -e --argjson x "$FUTEX_ABOVE" '.syscalls_per_request.by_name.futex <= $x' "$one/diagnostic.json" >/dev/null; then
+          echo "futex/request $(jq '.syscalls_per_request.by_name.futex' "$one/diagnostic.json"): not above $FUTEX_ABOVE, next process"
+          stop_trial
+          UNWANTED=1
+          return 0
+        fi
+      fi
       at=$((at + 30)); (( at <= SECONDS )) || sleep $((at - SECONDS))
     done
     wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
     DRIVER_PID=""
     ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
-    for one in "$dir"/samples/*; do
-      python3 tools/bench/lib/transport-cost.py trial "$one" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"
-    done
-    python3 tools/bench/lib/transport-cost.py series "$dir"
-    stop_trial
+    finish_series "$dir" "$request_bytes"
     return
   fi
   watch_threads "$dir" & WATCH_PID=$!
@@ -242,8 +298,13 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg dirty "$(git status --porcelain
     jdk: $jdk, wrk2_sha256: $wrk2, perf: $perf, postgresql: $pg}' > "$OUT/diagnostic-env.json"
 n=0
 if (( SAMPLES > 0 )); then
-  trial exeris-0.13.2 1
-  cat "$OUT/1-exeris-0.13.2/series.csv"; echo "output: $OUT"
+  for ((n = 1; n <= TRIES; n++)); do
+    # Not "trial || ...": that would switch set -e off inside it.
+    UNWANTED=0; trial exeris-0.13.2 "$n"
+    [[ "$UNWANTED" == 1 ]] || break
+  done
+  [[ "$UNWANTED" == 0 ]] || die "no process of the wanted kind in $TRIES starts"
+  cat "$OUT/$n-exeris-0.13.2/series.csv"; echo "output: $OUT"
   exit 0
 fi
 for ((round = 1; round <= ROUNDS; round++)); do

@@ -2,6 +2,8 @@
 """Per-thread scheduler counters of a target.
 
 thread-counters.py summary <start> <end> <requests>   prints JSON; inputs of bench_thread_counters
+thread-counters.py selectors <pid> <port>              prints, per epoll instance of the process, how many
+    connections of that listening port, and how many other descriptors, are registered with it
 thread-counters.py placement <trial-dir> <cores>      writes <trial-dir>/thread-placement.json
     <cores> maps the target's guest CPUs to physical cores, e.g. 0=2,1=3,2=2,3=3
     reads threads-watch: blocks of "at <epoch us>" and the lines of /proc/<pid>/task/*/stat
@@ -84,7 +86,29 @@ def placement(directory, cores):
     json.dump(out, open(os.path.join(directory, "thread-placement.json"), "w"), indent=2)
 
 
-if sys.argv[1] == "summary":
+def selectors(pid, port):
+    client = set()
+    for table in ("tcp", "tcp6"):
+        for line in list(open(f"/proc/{pid}/net/{table}"))[1:]:
+            f = line.split()
+            if f[3] == "01" and int(f[1].rsplit(":", 1)[1], 16) == port:
+                client.add(f"socket:[{f[9]}]")
+    base, links, out = f"/proc/{pid}/fd", {}, []
+    for fd in os.listdir(base):
+        try:
+            links[fd] = os.readlink(f"{base}/{fd}")
+        except OSError:
+            continue
+    for fd in sorted((f for f, l in links.items() if l == "anon_inode:[eventpoll]"), key=int):
+        registered = re.findall(r"^tfd:\s*(\d+)", open(f"/proc/{pid}/fdinfo/{fd}").read(), re.M)
+        n = sum(links.get(t) in client for t in registered)
+        out.append({"epoll_fd": int(fd), "client_connections": n, "other": len(registered) - n})
+    return {"client_connections": len(client), "epolls": out}
+
+
+if sys.argv[1] == "selectors":
+    print(json.dumps(selectors(int(sys.argv[2]), int(sys.argv[3]))))
+elif sys.argv[1] == "summary":
     print(json.dumps(summary(sys.argv[2], sys.argv[3], int(sys.argv[4])), indent=2))
 else:
     placement(sys.argv[2], sys.argv[3])

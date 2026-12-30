@@ -143,6 +143,10 @@ def trial(directory, request_bytes, rate, clk_tck):
     if all(map(os.path.exists, ends)):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "thread-counters.py")
         counters = {"thread_counters": json.loads(subprocess.check_output([sys.executable, script, "summary", *ends, str(requests)]))}
+    selectors = os.path.join(directory, "selectors.json")
+    if os.path.exists(selectors) and os.path.getsize(selectors):
+        counters["connections_per_selector"] = "/".join(
+            str(e["client_connections"]) for e in json.load(open(selectors))["epolls"] if e["client_connections"])
     json.dump({
         "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
         "comparison_eligible": False, **meta,
@@ -191,7 +195,7 @@ def vhost(directory, samples):
 
 
 def series(directory):
-    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct"]
+    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector"]
     samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
     if not samples:
         sys.exit("ERROR: no sample")
@@ -200,7 +204,8 @@ def series(directory):
         out.append(",".join(str(x) for x in (
             round((t["window_us"][0] - samples[0]["window_us"][0]) / 1e6), t["cpu_us_per_request"]["user"],
             t["cpu_us_per_request"]["system"], *(calls["by_name"].get(n, 0) for n in ("futex", "epoll_wait", "epoll_ctl")),
-            calls["total"], t["target_cpus"]["steal_pct"])))
+            calls["total"], t["target_cpus"]["steal_pct"], *(t.get("thread_counters", {}).get(n + "_per_request", "")
+                                                            for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""))))
     open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 

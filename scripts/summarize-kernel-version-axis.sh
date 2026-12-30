@@ -37,7 +37,8 @@
 # whatever the step's status: a step that request errors keep out of the deltas still counts here.
 # Each repeat's own values follow the pooled figures of a leg, one line per trial. Futex calls per request
 # come from a trial's syscalls-per-request.json, voluntary context switches from its
-# thread-counters.json; without the file the column reads "-".
+# thread-counters.json; without the file the column reads "-". "1/3" and "3/3" are the first and the last
+# third of the window, both divided by the window's mean rate because wrk reports no other.
 # A trial with an erratum.json makes its step unusable.
 # Usable leg steps that are not comparison_eligible are listed as excluded with their reasons.
 # Usable debug-contract and single-arm steps are also printed as levels per arm. Unusable steps are
@@ -333,6 +334,25 @@ def cpu_split(trial, requests):
         return None, None
     return tuple(ticks / clk_tck / requests * 1e6 for ticks in (user, system))
 
+def cpu_thirds(trial, rps):
+    """{first|last: (user, system)} in us per request over that third of the window, or {}.
+
+    wrk reports one rate for the whole window, so each third is divided by the mean rate.
+    """
+    try:
+        with open(os.path.join(trial, "resource-samples.csv"), encoding="utf-8") as handle:
+            rows = [tuple(int(x) for x in line.split(",")[:3]) for line in handle if line[:1].isdigit()]
+        third = (rows[-1][0] - rows[0][0]) / 3
+        first = max(i for i, r in enumerate(rows) if r[0] <= rows[0][0] + third)
+        last = min(i for i, r in enumerate(rows) if r[0] >= rows[-1][0] - third)
+        out = {}
+        for name, a, b in (("first", rows[0], rows[first]), ("last", rows[last], rows[-1])):
+            requests = rps * (b[0] - a[0]) / 1000
+            out[name] = tuple((b[i] - a[i]) / 100 / requests * 1e6 for i in (1, 2))
+        return out
+    except (OSError, ValueError, IndexError, TypeError, ZeroDivisionError):
+        return {}
+
 # --- one exploratory trial, read from its own files -----------------------------------------------
 def read_trial(trial, result, fallback_target, order):
     metrics = result.get("metrics", {})
@@ -354,6 +374,8 @@ def read_trial(trial, result, fallback_target, order):
              "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
              "rss_mb": rss_mb}
     sample = {"order": order, "futex_per_req": (calls.get("by_name") or {}).get("futex"),
+              **{f"{part}_{kind}": pair[i] for part, pair in cpu_thirds(trial, metrics.get("throughput_rps")).items()
+                 for i, kind in enumerate(("user", "system"))},
               "switches_per_req": threads.get("voluntary_per_request"), "rps": entry["rps"], "p50_us": entry["p50_us"],
               "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
               "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
@@ -533,7 +555,8 @@ def print_exploratory():
     def repeat_lines(by_target):
         columns = (("rps", "rps", 0), ("p50 us", "p50_us", 0), ("CPU/req", "cpu_us_per_req", 1),
                    ("user", "user_us_per_req", 1), ("system", "system_us_per_req", 1),
-                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1))
+                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1), ("user 1/3", "first_user", 1), ("user 3/3", "last_user", 1),
+                   ("sys 1/3", "first_system", 1), ("sys 3/3", "last_system", 1))
         print("    each repeat (us per request; # = position in the step):")
         print(f"      {'run':<7}{'order':<7}{'#':<3}{'arm':<5}" + "".join(f"{name:>11}" for name, _, _ in columns))
         lines = [(arm_of_target.get(t, {}).get("arm", "?"), s) for t, group in by_target.items() for s in group]

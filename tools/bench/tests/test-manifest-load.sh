@@ -28,7 +28,7 @@ fi
 echo "PASS: benchmarks field is an array"
 
 # Check for required benchmarks
-for BENCH_ID in B3 B4 B5 B6 B7; do
+for BENCH_ID in B3 B4 B5 B6 B6b; do
   CLASS=$(jq -r ".benchmarks[] | select(.id == \"$BENCH_ID\") | .class" "$MANIFEST_FILE" 2>/dev/null)
   if [[ -z "$CLASS" || "$CLASS" == "null" ]]; then
     echo "FAIL: Benchmark $BENCH_ID not found or missing class"
@@ -38,7 +38,7 @@ for BENCH_ID in B3 B4 B5 B6 B7; do
 done
 
 # Check for phases (phases is an object, not array)
-for BENCH_ID in B5 B6 B7; do
+for BENCH_ID in B5 B6 B6b; do
   # Verify phases field exists and is an object
   if ! jq -e ".benchmarks[] | select(.id == \"$BENCH_ID\") | .phases | type == \"object\"" "$MANIFEST_FILE" >/dev/null 2>&1; then
     echo "FAIL: $BENCH_ID/phases is not an object"

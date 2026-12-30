@@ -771,7 +771,7 @@ case "$DRIVER" in
     ;;
 esac
 
-if [[ "$LAB_CONTRACT" == "1" ]]; then
+if [[ "$LAB_CONTRACT" == "1" && "${BENCH_TOPOLOGY:-}" != "single-guest-loopback" ]]; then
   if [[ "$BENCH_ROLE_DB_REMOTE" != "1" || "$BENCH_ROLE_LOADGEN_REMOTE" != "1" || -z "${BENCH_SUT_HOST:-}" ]]; then
     echo "ERROR: --contract $CONTRACT_NAME requires all three role hosts: --sut-host, --db-host and --loadgen-host (or --roles-file)" >&2
     exit 1

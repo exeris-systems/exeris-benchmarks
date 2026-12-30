@@ -4,6 +4,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# No pair of runtimes is compared under a profile with exploratory execution_class.
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 READINESS_LIB="${REPO_ROOT}/tools/bench/lib/readiness.sh"
 if [[ ! -f "$READINESS_LIB" ]]; then
   echo "ERROR: ${READINESS_LIB} not found"
@@ -12,6 +19,8 @@ fi
 
 # shellcheck source=/dev/null
 source "$READINESS_LIB"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/wrk-output.sh"
 
 if [[ ! -x ./scripts/capture-env.sh ]]; then
   echo "ERROR: ./scripts/capture-env.sh not found or not executable"
@@ -1140,7 +1149,7 @@ run_triad_target_once() {
   total_requests="$(awk '/requests in/ {gsub(/,/, "", $1); print $1; exit}' <<< "$wrk_out")"
   latency_p99_us="$(to_microseconds "$(awk '$1 == "99%" {print $2; exit}' <<< "$wrk_out")")"
   non2xx_errors="$(awk '/Non-2xx or 3xx responses:/ {print $5; exit}' <<< "$wrk_out")"
-  socket_errors="$(awk -F'[:, ]+' '/Socket errors:/ {print ($4 + $6 + $8 + $10); exit}' <<< "$wrk_out")"
+  socket_errors="$(bench_wrk_socket_errors <<< "$wrk_out")"
 
   if [[ ! "$throughput_rps" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     throughput_rps="0"

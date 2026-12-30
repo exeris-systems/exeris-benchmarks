@@ -6,6 +6,10 @@ CAMPAIGN_DIR="results/raw/entity-read-by-id/$(date +%Y%m%d-%H%M%S)-campaign"
 CPU_AFFINITY=""
 REQUIRE_PERF_STAT=0
 HARDWARE_PROFILE_DEFAULT="perf-box-amd64"
+# As inherited: the assignment below overwrites HARDWARE_PROFILE, which would hide
+# the profile of the host from the cross-runtime refusal.
+INHERITED_HARDWARE_PROFILE="${HARDWARE_PROFILE:-}"
+INHERITED_BENCHMARK_HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-}"
 HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-$HARDWARE_PROFILE_DEFAULT}"
 MODES=("default-vt" "locality-aware")
 LOCALITY_MODE_ENABLED="${BENCHMARK_ENABLE_LOCALITY_MODE:-0}"
@@ -243,6 +247,15 @@ require_positive_int "--repeats" "$REPEATS"
 if [[ "$MODE" != "backend-mode" && "$MODE" != "pairwise-runtime" ]]; then
   echo "ERROR: --mode must be one of: backend-mode, pairwise-runtime (got: $MODE)"
   exit 1
+fi
+
+# No pair of runtimes is compared under a profile with exploratory execution_class.
+if [[ "$MODE" == "pairwise-runtime" ]]; then
+  # shellcheck source=/dev/null
+  source "$(dirname "${BASH_SOURCE[0]}")/../tools/bench/lib/hardware-profile-policy.sh"
+  for _profile in "$INHERITED_HARDWARE_PROFILE" "$INHERITED_BENCHMARK_HARDWARE_PROFILE" "$HARDWARE_PROFILE"; do
+    assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+  done
 fi
 
 # Fail closed: the hardware profile is only plumbed through the backend-mode

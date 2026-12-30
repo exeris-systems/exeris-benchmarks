@@ -59,6 +59,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "$REPO_ROOT"
 
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 export BENCH_TRIAD_PAIRS="${BENCH_TRIAD_PAIRS:-1-sec-vs-nosec:spring-hibernate:spring-hibernate-nosec:1:9001:9009}"
 
 export EXERIS_DB_JDBC_URL='jdbc:postgresql://localhost:5432/benchmark_db?prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false&preferQueryMode=extended'

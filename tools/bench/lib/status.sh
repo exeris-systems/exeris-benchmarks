@@ -192,11 +192,11 @@ EOF
   local hw_profile=$(jq -r '.hardware_profile // empty' "$metadata_file" 2>/dev/null)
   if [[ -n "$hw_profile" ]]; then
     case "$hw_profile" in
-      "linux-generic"|"dev-laptop"|"ci-runner"|"docker-container"|"aarch64-generic")
+      "linux-generic"|"dev-laptop"|"ci-runner"|"docker-container"|"aarch64-generic"|"lab-pve-vm-amd64")
         # Valid canonical profiles
         ;;
       *)
-        warnings+=("Non-canonical hardware_profile: $hw_profile (expected: linux-generic, dev-laptop, ci-runner, docker-container, aarch64-generic)")
+        warnings+=("Non-canonical hardware_profile: $hw_profile (expected: linux-generic, dev-laptop, ci-runner, docker-container, aarch64-generic, lab-pve-vm-amd64)")
         ;;
     esac
   fi

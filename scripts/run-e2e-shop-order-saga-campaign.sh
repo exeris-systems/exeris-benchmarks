@@ -6,6 +6,12 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SCENARIO_JSON="$REPO_ROOT/scenarios/e2e-shop-order-saga/scenario.json"
 cd "$REPO_ROOT"
 
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 usage() {
   cat <<'EOF'
 Usage: run-e2e-shop-order-saga-campaign.sh [options]

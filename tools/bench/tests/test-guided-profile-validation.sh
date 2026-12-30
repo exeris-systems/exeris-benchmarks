@@ -220,6 +220,29 @@ assert_validator fail "protocol-selection-bad-mode" \
   "$(base_profile | jq '.protocol_selection = {
         mode: "h3", resolved: "h1", scenario_implied: "h1", overrides_scenario: false }')"
 
+# A comparison-eligible multi-target profile that satisfies every confirmation check.
+comparison_eligible_profile() {
+  base_profile | jq '.run_type = "regression" | .claim_scope = "comparison_eligible"
+        | .scenario_id = "entity-read-by-id"
+        | .target_mode = "multi" | .targets = ["exeris-community","spring-hibernate"]
+        | .fairness_attestations = {
+            payload_equivalent: true, concurrency_equivalent: true,
+            protocol_mode_equivalent: true, target_scope_equivalent: true }'
+}
+
+# 22) Exploratory execution_class hardware profile with a non-comparative claim scope -> pass.
+assert_validator pass "lab-pve-vm-exploratory" \
+  "$(base_profile | jq '.hardware_profile = "lab-pve-vm-amd64"')" --dispatch-compatible
+
+# 23) Control for 24: the comparison-eligible profile passes on dev-laptop.
+assert_validator pass "comparison-eligible-control" \
+  "$(comparison_eligible_profile)" --dispatch-compatible --confirm-comparison-eligibility
+
+# 24) Same profile under the exploratory execution_class hardware profile -> fail.
+assert_validator fail "lab-pve-vm-comparison-eligible" \
+  "$(comparison_eligible_profile | jq '.hardware_profile = "lab-pve-vm-amd64"')" \
+  --dispatch-compatible --confirm-comparison-eligibility
+
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then
   echo "PASS: all guided-profile validator fixtures behaved as expected"

@@ -113,6 +113,22 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ---------------------------------------------------------------------------
+# A profile with exploratory execution_class compares no pair of runtimes,
+# whatever the pair, the contract or the claim scope it would resolve to.
+# Refused before anything is read, created or started.
+# ---------------------------------------------------------------------------
+HARDWARE_PROFILE_POLICY_LIB="${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+if [[ ! -f "$HARDWARE_PROFILE_POLICY_LIB" ]]; then
+  echo "CONFIG_ERROR: hardware profile policy library not found: $HARDWARE_PROFILE_POLICY_LIB" >&2
+  exit 64
+fi
+# shellcheck source=/dev/null
+source "$HARDWARE_PROFILE_POLICY_LIB"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 64
+done
+
+# ---------------------------------------------------------------------------
 # Required parameter validation
 # ---------------------------------------------------------------------------
 missing=()

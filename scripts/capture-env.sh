@@ -3,10 +3,40 @@
 # Usage:
 #   ./scripts/capture-env.sh > results/raw/$(date +%Y%m%d-%H%M%S)-env.json
 #   ./scripts/capture-env.sh --profile perf-box-amd64 > results/raw/env.json
+#   ./scripts/capture-env.sh --profile lab-pve-vm-amd64 --topology single-host-vm-bridge \
+#       --role sut --host-facts /path/to/host-facts.json --tool wrk > env-sut.json
+#
+# The capture describes the host it runs on. In a multi-host topology run it once
+# on every role host; each run writes one env.json for that host.
+#
+# Options (each falls back to the environment variable, then to the default):
+#   --profile <id>       hardware profile id from docs/hardware-profiles.md   [dev-laptop]
+#   --tool <name>        benchmark tool the run uses        BENCH_TOOL        [jmh]
+#   --topology <id>      topology id (docs/hardware-profiles.md -> Topology ids)
+#                                                           BENCH_TOPOLOGY    [not recorded]
+#   --role <role>        role of this host: sut | db | loadgen
+#                                                           BENCH_HOST_ROLE   [not recorded]
+#   --host-facts <file>  operator-supplied JSON object with the hypervisor-host facts a
+#                        guest cannot read (pinned CPU set, host kernel, governor, other
+#                        running guests). Must carry "recorded_at" (ISO-8601 date or
+#                        date-time). Embedded unchanged under hypervisor_host_facts.facts.
+#                                                           BENCH_HOST_FACTS_FILE [not recorded]
+#
+# On a guest (a hypervisor is detected) the output also carries `virtualization`
+# (hypervisor vendor, guest vCPU count, guest memory, steal time) when a
+# topology, a role or host facts are given, or the profile requires a hypervisor.
+#
+# Exit codes: 0 on success; 64 when the options are inconsistent with the profile
+# (unknown role, topology not valid for the profile, unreadable host-facts file,
+# a guest profile captured outside its hypervisor). JSON goes to stdout, diagnostics
+# to stderr.
 set -euo pipefail
 
 PROFILE="dev-laptop"
 BENCH_TOOL="${BENCH_TOOL:-jmh}"
+TOPOLOGY="${BENCH_TOPOLOGY:-}"
+HOST_ROLE="${BENCH_HOST_ROLE:-}"
+HOST_FACTS_FILE="${BENCH_HOST_FACTS_FILE:-}"
 
 # Parse arguments
 _args=("$@")
@@ -21,9 +51,70 @@ while [[ $_i -lt ${#_args[@]} ]]; do
       (( _i++ )) || true
       BENCH_TOOL="${_args[$_i]:-jmh}"
       ;;
+    --topology)
+      (( _i++ )) || true
+      TOPOLOGY="${_args[$_i]:-}"
+      ;;
+    --role)
+      (( _i++ )) || true
+      HOST_ROLE="${_args[$_i]:-}"
+      ;;
+    --host-facts)
+      (( _i++ )) || true
+      HOST_FACTS_FILE="${_args[$_i]:-}"
+      ;;
   esac
   (( _i++ )) || true
 done
+
+config_error() {
+  echo "ERROR: capture-env.sh: $*" >&2
+  exit 64
+}
+
+HARDWARE_PROFILE_POLICY_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/bench/lib/hardware-profile-policy.sh"
+[[ -f "$HARDWARE_PROFILE_POLICY_LIB" ]] \
+  || config_error "hardware profile policy library not found: $HARDWARE_PROFILE_POLICY_LIB"
+# shellcheck source=/dev/null
+source "$HARDWARE_PROFILE_POLICY_LIB"
+
+assert_topology_allowed_for_profile "$PROFILE" "$TOPOLOGY" || exit 64
+
+case "$HOST_ROLE" in
+  ""|sut|db|loadgen) ;;
+  *) config_error "--role must be one of sut, db, loadgen (got: $HOST_ROLE)" ;;
+esac
+
+# Operator-supplied hypervisor-host facts: parsed here so a bad file fails before
+# the sampling below, embedded unchanged at the end.
+HOST_FACTS_JSON="null"
+if [[ -n "$HOST_FACTS_FILE" ]]; then
+  [[ -r "$HOST_FACTS_FILE" ]] || config_error "--host-facts file not readable: $HOST_FACTS_FILE"
+  jq -e 'type == "object"' "$HOST_FACTS_FILE" >/dev/null 2>&1 \
+    || config_error "--host-facts file is not a JSON object: $HOST_FACTS_FILE"
+  jq -e '(.recorded_at | type == "string") and (.recorded_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2}))?$"))' \
+    "$HOST_FACTS_FILE" >/dev/null 2>&1 \
+    || config_error "--host-facts file needs \"recorded_at\" as an ISO-8601 date or date-time: $HOST_FACTS_FILE"
+  if command -v sha256sum >/dev/null 2>&1; then
+    _host_facts_sha256="$(sha256sum "$HOST_FACTS_FILE" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    _host_facts_sha256="$(shasum -a 256 "$HOST_FACTS_FILE" | awk '{print $1}')"
+  else
+    _host_facts_sha256="unavailable"
+  fi
+  HOST_FACTS_JSON="$(jq -c \
+    --arg file_name "$(basename "$HOST_FACTS_FILE")" \
+    --arg file_sha256 "$_host_facts_sha256" \
+    '{
+      source: "operator-supplied",
+      recorded_at: .recorded_at,
+      file_name: $file_name,
+      file_sha256: $file_sha256,
+      facts: .
+    }' "$HOST_FACTS_FILE")"
+elif hardware_profile_requires_host_facts "$PROFILE"; then
+  config_error "hardware profile '$PROFILE' requires --host-facts <file> (or BENCH_HOST_FACTS_FILE): the pinned CPU set, host kernel, governor and other running guests cannot be read from inside a guest"
+fi
 
 MALLOC_ARENA_MAX_VAL="${MALLOC_ARENA_MAX:-not_set}"
 
@@ -97,6 +188,12 @@ extract_java_major() {
 detect_jdk_vendor() {
   local vendor_raw=""
   local vendor_norm=""
+
+  # A role host without a JDK (database, load generator) still yields a capture.
+  if ! command -v java >/dev/null 2>&1; then
+    printf '%s\n' "unknown|unknown"
+    return 0
+  fi
 
   vendor_raw=$(java -XshowSettings:properties -version 2>&1 | awk -F'= ' '/^[[:space:]]*java.vendor[[:space:]]*=/ {print $2; exit}')
   if [[ -z "$vendor_raw" ]]; then
@@ -187,7 +284,10 @@ detect_os_scheduler() {
 OS_SCHEDULER="$(detect_os_scheduler)"
 
 # JDK
-JAVA_VERSION_OUTPUT="$(java -version 2>&1 || true)"
+JAVA_VERSION_OUTPUT=""
+if command -v java >/dev/null 2>&1; then
+  JAVA_VERSION_OUTPUT="$(java -version 2>&1 || true)"
+fi
 JAVA_VERSION_STR="$(printf '%s\n' "$JAVA_VERSION_OUTPUT" | head -1)"
 if [[ -z "$JAVA_VERSION_STR" ]]; then
   JAVA_VERSION_STR='unknown'
@@ -264,11 +364,107 @@ if [[ -f /sys/fs/cgroup/memory.current ]]; then
     /sys/fs/cgroup/memory.stat 2>/dev/null || echo '0')"
 fi
 
+# Virtualization (guest-side facts). A guest can name its hypervisor and count its
+# own vCPUs and memory; it cannot see the host CPUs it is pinned to, the host
+# kernel or the host governor — those arrive through --host-facts.
+# Prints "<vendor>|<source>"; vendor is "none" when no hypervisor is detected.
+detect_hypervisor() {
+  local vendor=""
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    vendor="$(systemd-detect-virt --vm 2>/dev/null || true)"
+    if [[ -n "$vendor" && "$vendor" != "none" ]]; then
+      printf '%s|systemd-detect-virt\n' "$vendor"
+      return 0
+    fi
+  fi
+  if command -v lscpu >/dev/null 2>&1; then
+    vendor="$( (LC_ALL=C lscpu 2>/dev/null || true) \
+      | awk -F: '/^Hypervisor vendor/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print tolower($2) }' \
+      | head -1 || true)"
+    if [[ -n "$vendor" ]]; then
+      printf '%s|lscpu\n' "$vendor"
+      return 0
+    fi
+  fi
+  if grep -qE '^flags[[:space:]]*:.*[[:space:]]hypervisor([[:space:]]|$)' /proc/cpuinfo 2>/dev/null; then
+    printf 'unknown|cpuinfo-hypervisor-flag\n'
+    return 0
+  fi
+  printf 'none|none\n'
+}
+
+# Prints "<steal ticks> <total ticks>" from the aggregate cpu line of /proc/stat
+# (total = user+nice+system+idle+iowait+irq+softirq+steal), "0 0" when unreadable.
+read_proc_stat_steal() {
+  local line=""
+  line="$(awk '$1 == "cpu" { total = 0; for (i = 2; i <= 9; i++) total += $i; print $9 + 0, total; exit }' /proc/stat 2>/dev/null || true)"
+  if [[ "$line" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
+    printf '%s\n' "$line"
+  else
+    printf '0 0\n'
+  fi
+}
+
+HYPERVISOR_INFO="$(detect_hypervisor)"
+HYPERVISOR_VENDOR="${HYPERVISOR_INFO%%|*}"
+HYPERVISOR_SOURCE="${HYPERVISOR_INFO#*|}"
+
+_required_hypervisor="$(hardware_profile_required_hypervisor "$PROFILE")"
+RECORD_VIRTUALIZATION=0
+if [[ "$HYPERVISOR_VENDOR" != "none" && -n "${TOPOLOGY}${HOST_ROLE}${HOST_FACTS_FILE}${_required_hypervisor}" ]]; then
+  RECORD_VIRTUALIZATION=1
+fi
+if [[ -n "$_required_hypervisor" && "$HYPERVISOR_VENDOR" != "$_required_hypervisor" ]]; then
+  config_error "hardware profile '$PROFILE' describes ${_required_hypervisor} guests, but this host reports hypervisor '$HYPERVISOR_VENDOR'; capture on the role guest itself or use the profile of this host"
+fi
+
+read -r _steal_ticks_start _total_ticks_start <<<"$(read_proc_stat_steal)"
+_steal_window_start="$(date +%s.%N)"
+
 # CPU Steal Time sample (advisory — hypervisor/cloud environments only)
 CPU_STEAL_PCT_SAMPLE=0
 if command -v vmstat >/dev/null 2>&1; then
   CPU_STEAL_PCT_SAMPLE="$(vmstat 1 3 2>/dev/null \
     | awk 'NR>2{sum+=$17; count++} END{if(count>0) printf "%.2f", sum/count; else print 0}')"
+elif [[ "$RECORD_VIRTUALIZATION" == "1" ]]; then
+  sleep 2
+fi
+
+# Guest block: steal over the window spanned by the sample above, and since boot.
+VIRTUALIZATION_JSON="null"
+if [[ "$RECORD_VIRTUALIZATION" == "1" ]]; then
+  read -r _steal_ticks_end _total_ticks_end <<<"$(read_proc_stat_steal)"
+  _steal_window_end="$(date +%s.%N)"
+  VIRTUALIZATION_JSON="$(jq -nc \
+    --arg hypervisor_vendor "$HYPERVISOR_VENDOR" \
+    --arg detection_source "$HYPERVISOR_SOURCE" \
+    --argjson guest_vcpus "$(normalize_integer_json "$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || echo 0)")" \
+    --argjson guest_memory_kb "$(normalize_integer_json "$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)")" \
+    --argjson steal_start "$_steal_ticks_start" \
+    --argjson total_start "$_total_ticks_start" \
+    --argjson steal_end "$_steal_ticks_end" \
+    --argjson total_end "$_total_ticks_end" \
+    --argjson window_start "$(normalize_number_json "$_steal_window_start")" \
+    --argjson window_end "$(normalize_number_json "$_steal_window_end")" \
+    'def pct(part; whole): if whole > 0 then ((part / whole * 10000) | round / 100) else 0 end;
+     {
+       hypervisor_vendor: $hypervisor_vendor,
+       detection_source: $detection_source,
+       guest_vcpus: $guest_vcpus,
+       guest_memory_kb: $guest_memory_kb,
+       steal: {
+         window_seconds: ((($window_end - $window_start) * 100) | round / 100),
+         window_steal_pct: pct($steal_end - $steal_start; $total_end - $total_start),
+         since_boot_steal_pct: pct($steal_end; $total_end),
+         since_boot_steal_ticks: $steal_end,
+         since_boot_total_ticks: $total_end
+       }
+     }')"
+fi
+
+HOST_NAME=""
+if [[ -n "$HOST_ROLE" ]]; then
+  HOST_NAME="$(uname -n 2>/dev/null || echo 'unknown')"
 fi
 
 jq -n \
@@ -309,10 +505,21 @@ jq -n \
   --argjson cgroup_memory_current_bytes "$(normalize_integer_json "$CGROUP_MEM_CURRENT_BYTES")" \
   --argjson cgroup_memory_wss_bytes "$(normalize_integer_json "$CGROUP_MEM_WSS_BYTES")" \
   --argjson cpu_steal_pct_sample "$(normalize_number_json "$CPU_STEAL_PCT_SAMPLE")" \
+  --arg topology "$TOPOLOGY" \
+  --arg host_role "$HOST_ROLE" \
+  --arg host_name "$HOST_NAME" \
+  --argjson virtualization "$VIRTUALIZATION_JSON" \
+  --argjson hypervisor_host_facts "$HOST_FACTS_JSON" \
   '{
     schema_version: $schema_version,
     captured_at: $captured_at,
-    hardware_profile: $hardware_profile,
+    hardware_profile: $hardware_profile
+  }
+  + (if $topology != "" then { topology: $topology } else {} end)
+  + (if $host_role != "" then { host_role: $host_role, host_name: $host_name } else {} end)
+  + (if $virtualization != null then { virtualization: $virtualization } else {} end)
+  + (if $hypervisor_host_facts != null then { hypervisor_host_facts: $hypervisor_host_facts } else {} end)
+  + {
     cpu: ({
       model: $cpu_model,
       physical_cores: $physical_cores,

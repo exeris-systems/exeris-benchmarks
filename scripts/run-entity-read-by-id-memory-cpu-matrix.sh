@@ -79,6 +79,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 CONSTRAINED_RUNNER="${REPO_ROOT}/scripts/run-entity-read-by-id-constrained.sh"
 PROFILES_JSON="${REPO_ROOT}/runtime/profiles/entity-read-by-id-memory-cpu-sweep-profiles.json"
 SCENARIO_JSON="${REPO_ROOT}/scenarios/entity-read-by-id/memory-cpu-sweep-scenario.json"
@@ -153,7 +159,7 @@ while [[ $# -gt 0 ]]; do
     --client-cpu-affinity) CLIENT_CPU_AFFINITY="$2"; shift 2 ;;
     --profiles-json) PROFILES_JSON="$2"; shift 2 ;;
     --scenario-json) SCENARIO_JSON="$2"; shift 2 ;;
-    --hardware-profile) HARDWARE_PROFILE="$2"; shift 2 ;;
+    --hardware-profile) HARDWARE_PROFILE="$2"; assert_cross_runtime_comparison_allowed_for_profile "$2" || exit 2; shift 2 ;;
     --db-pool-size) DB_POOL_SIZE="$2"; shift 2 ;;
     --no-pg-rss) CAPTURE_PG_RSS=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;

@@ -21,6 +21,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
+
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
 TRIAD="$REPO_ROOT/scripts/run-full-triad-ab-ba.sh"
 [[ -f "$TRIAD" ]] || { echo "ERROR: missing $TRIAD" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq required" >&2; exit 2; }

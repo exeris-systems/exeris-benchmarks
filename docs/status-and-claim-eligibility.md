@@ -82,6 +82,11 @@ Describes what kinds of claims (if any) can be made from this benchmark run.
 
 Canonical handling for tooling:
 - `comparison_eligible` is the only accepted value for comparative sections.
+- One narrow exception to reading it as a claim: the `claim-status.json` of a kernel-version axis leg
+  step under hardware profile `lab-pve-vm-amd64` may say `comparison_eligible` while the campaign's
+  `execution_class` is `exploratory`. It covers within-profile leg deltas inside that campaign only,
+  never a published claim, baseline or cross-runtime statement (see
+  [hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64)).
 - Any other `claim_scope` value is excluded from comparative sections with an explicit exclusion reason.
 - Legacy synonyms are invalid and must fail validation; tools must not map them silently.
 

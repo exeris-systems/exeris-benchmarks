@@ -1,0 +1,32 @@
+{
+  "recorded_at": "2026-12-29",
+  "recorded_by": "operator",
+  "hypervisor_host": {
+    "node": "pve3",
+    "product": "Proxmox VE 9.1",
+    "kernel": "6.17.4-2-pve",
+    "cpu_model": "AMD Ryzen 9 5950X",
+    "cores": 16,
+    "threads": 32,
+    "smt_sibling_rule": "the SMT sibling of core n is CPU n+16",
+    "l3_groups": ["cores 0-7", "cores 8-15"],
+    "memory_gb": 64,
+    "cpufreq_driver": "amd-pstate-epp",
+    "cpu_governor": "performance",
+    "boost": true,
+    "shared_laboratory_equipment": true
+  },
+  "guest_settings": {
+    "cpu_type": "host",
+    "ballooning": false,
+    "disk": "virtio-scsi with an I/O thread, LVM-thin on the host's local disk",
+    "nic": "virtio, 4 queues, one Linux bridge",
+    "pinning_scope": "per guest (Proxmox affinity confines the whole QEMU process to the set), not per vCPU"
+  },
+  "guests": [
+    { "role": "sut",     "name": "exb-sut-sw78235",     "vmid": 7801, "pinned_host_cpus": "2,3,18,19",   "vcpus": 4, "memory_gb": 4, "disk_gb": 16 },
+    { "role": "db",      "name": "exb-db-sw78235",      "vmid": 7802, "pinned_host_cpus": "8-11,24-27",  "vcpus": 8, "memory_gb": 8, "disk_gb": 24 },
+    { "role": "loadgen", "name": "exb-loadgen-sw78235", "vmid": 7803, "pinned_host_cpus": "12-15,28-31", "vcpus": 8, "memory_gb": 4, "disk_gb": 16 }
+  ],
+  "other_running_guests": []
+}

@@ -72,6 +72,12 @@ export BENCH_LOADGEN_CPU_AFFINITY="$LOADGEN_CPU_AFFINITY"
 export BENCHMARK_HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-perf-box-amd64}"
 export HARDWARE_PROFILE="$BENCHMARK_HARDWARE_PROFILE"
 
+# A baseline is a comparison-eligible artifact, and none is seeded on shared laboratory hardware.
+# shellcheck source=/dev/null
+source "$REPO_ROOT/tools/bench/lib/hardware-profile-policy.sh"
+assert_claim_scope_allowed_for_profile "$BENCHMARK_HARDWARE_PROFILE" "comparison-eligible" \
+  || die "baselines cannot be seeded under hardware profile ${BENCHMARK_HARDWARE_PROFILE}"
+
 # Matched fixed heap. Without it RSS records whatever the collector committed against this box's
 # ~15.5 GB ergonomic heap, and the footprint half of the baseline is meaningless.
 export EXERIS_JAVA_OPTS="${EXERIS_JAVA_OPTS:--Xms256m -Xmx256m}"

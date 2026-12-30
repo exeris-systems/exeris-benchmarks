@@ -17,6 +17,29 @@
     "benchmark_tool"
   ],
   "additionalProperties": false,
+  "allOf": [
+    {
+      "description": "lab-pve-vm-amd64 is a KVM-guest profile: the capture must state the topology, the guest-side virtualization facts, and the operator-supplied hypervisor-host facts. No other profile may carry the single-host-vm-bridge or three-host-lan-1g topology.",
+      "if": {
+        "required": ["hardware_profile"],
+        "properties": { "hardware_profile": { "const": "lab-pve-vm-amd64" } }
+      },
+      "then": {
+        "required": ["topology", "virtualization", "hypervisor_host_facts"],
+        "properties": {
+          "topology": { "enum": ["single-host-vm-bridge", "three-host-lan-1g"] },
+          "virtualization": {
+            "properties": { "hypervisor_vendor": { "const": "kvm" } }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "topology": { "const": "single-box-loopback" }
+        }
+      }
+    }
+  ],
   "properties": {
     "schema_version": {
       "type": "string",
@@ -30,8 +53,83 @@
     },
     "hardware_profile": {
       "type": "string",
-      "enum": ["dev-laptop", "dev-isolated", "ci-runner", "perf-box-amd64", "perf-box-arm64", "docker-container", "cloud-vm-do-cpu-optimized", "cloud-vm-do-shared", "linux-generic", "aarch64-generic"],
+      "enum": ["dev-laptop", "dev-isolated", "ci-runner", "perf-box-amd64", "perf-box-arm64", "docker-container", "cloud-vm-do-cpu-optimized", "cloud-vm-do-shared", "lab-pve-vm-amd64", "linux-generic", "aarch64-generic"],
       "description": "Hardware profile identifier from docs/hardware-profiles.md. Canonical values are preferred; legacy values `linux-generic` and `aarch64-generic` remain accepted for older artifacts."
+    },
+    "topology": {
+      "type": "string",
+      "enum": ["single-box-loopback", "single-host-vm-bridge", "three-host-lan-1g"],
+      "description": "Placement and link of the three roles (system under test, database, load generator), from docs/hardware-profiles.md -> Topology ids. Ids follow <host-scope>-<link>. single-box-loopback: all roles in one OS instance over loopback. single-host-vm-bridge: one guest per role on one hypervisor host, virtual NICs on one software bridge. three-host-lan-1g: one guest per role on three physical hosts joined by 1 Gbit/s Ethernet. Results of different topologies are not comparable."
+    },
+    "host_role": {
+      "type": "string",
+      "enum": ["sut", "db", "loadgen"],
+      "description": "Role of the captured host in a multi-host topology. One env capture is taken per role host. Absent when all roles share one OS instance."
+    },
+    "host_name": {
+      "type": "string",
+      "description": "Kernel hostname of the captured host. Recorded only together with host_role, to tie a capture to its guest."
+    },
+    "virtualization": {
+      "type": "object",
+      "description": "Guest-side facts, present when capture-env.sh detects a hypervisor. Everything here is read from inside the guest; host-side facts live in hypervisor_host_facts.",
+      "required": ["hypervisor_vendor", "detection_source", "guest_vcpus", "guest_memory_kb", "steal"],
+      "additionalProperties": false,
+      "properties": {
+        "hypervisor_vendor": {
+          "type": "string",
+          "description": "Hypervisor as seen by the guest, lower-case (e.g. kvm, microsoft, vmware, xen); 'unknown' when a hypervisor is present but not identified."
+        },
+        "detection_source": {
+          "type": "string",
+          "enum": ["systemd-detect-virt", "lscpu", "cpuinfo-hypervisor-flag"],
+          "description": "Which probe produced hypervisor_vendor."
+        },
+        "guest_vcpus": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Processors the guest kernel exposes (count of /proc/cpuinfo processor entries). A guest CPU is not a fixed host CPU."
+        },
+        "guest_memory_kb": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "MemTotal from /proc/meminfo, in kB."
+        },
+        "steal": {
+          "type": "object",
+          "description": "CPU steal time from the aggregate cpu line of /proc/stat.",
+          "required": ["window_seconds", "window_steal_pct", "since_boot_steal_pct", "since_boot_steal_ticks", "since_boot_total_ticks"],
+          "additionalProperties": false,
+          "properties": {
+            "window_seconds": { "type": "number", "minimum": 0, "description": "Length of the sampling window taken during capture." },
+            "window_steal_pct": { "type": "number", "minimum": 0, "maximum": 100, "description": "Steal share of all CPU ticks inside the sampling window." },
+            "since_boot_steal_pct": { "type": "number", "minimum": 0, "maximum": 100, "description": "Steal share of all CPU ticks since guest boot." },
+            "since_boot_steal_ticks": { "type": "integer", "minimum": 0 },
+            "since_boot_total_ticks": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "hypervisor_host_facts": {
+      "type": "object",
+      "description": "Host-side facts that cannot be read from inside a guest (pinned CPU set, host kernel, governor, other running guests). Supplied by the operator as a JSON file and embedded unchanged under `facts`; these are recorded statements, not measurements taken by the harness.",
+      "required": ["source", "recorded_at", "file_name", "file_sha256", "facts"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "const": "operator-supplied" },
+        "recorded_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2}))?$",
+          "description": "When the operator recorded the facts (copied from facts.recorded_at): ISO-8601 date or date-time. Independent of captured_at."
+        },
+        "file_name": { "type": "string", "description": "Base name of the operator-supplied file." },
+        "file_sha256": { "type": "string", "pattern": "^([0-9a-f]{64}|unavailable)$", "description": "SHA-256 of the operator-supplied file as read." },
+        "facts": {
+          "type": "object",
+          "required": ["recorded_at"],
+          "description": "The operator-supplied JSON object, unchanged."
+        }
+      }
     },
     "cpu": {
       "type": "object",
@@ -148,6 +246,30 @@
         "network_mode": { "type": "string" }
       }
     },
+    "malloc_arena_max": {
+      "type": "string",
+      "description": "Value of MALLOC_ARENA_MAX in the capturing shell, or 'not_set'."
+    },
+    "cgroup": {
+      "type": "object",
+      "description": "cgroup CPU/memory limits visible to the capturing shell (best-effort; 'unknown' when not readable).",
+      "properties": {
+        "version": { "type": "string" },
+        "cpu_quota_us": { "type": "string" },
+        "cpu_period_us": { "type": "string" },
+        "cpuset": { "type": "string" },
+        "memory_limit": { "type": "string" }
+      }
+    },
+    "cgroup_v2_available": { "type": "boolean" },
+    "cgroup_memory_current_bytes": { "type": "integer", "minimum": 0 },
+    "cgroup_memory_wss_bytes": { "type": "integer", "minimum": 0 },
+    "cpu_steal_pct_sample": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Mean steal column of a short vmstat sample taken during capture (advisory)."
+    },
+    "cpu_steal_advisory": { "type": "boolean" },
     "notes": {
       "type": "string"
     }

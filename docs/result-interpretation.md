@@ -179,7 +179,12 @@ Before publishing or citing a benchmark result, verify all of the following:
   not as standalone runtime superiority claims.
 - **Guard runs** (EXECUTION_CLASS=guard, forks >= 2) are the minimum bar for
   `comparison_eligible` status. Single-fork or exploratory runs cannot carry that
-  designation regardless of other metadata completeness.
+  designation regardless of other metadata completeness. One narrow exception: a
+  kernel-version axis leg step under hardware profile `lab-pve-vm-amd64` may carry
+  `comparison_eligible` in its `claim-status.json`. It licenses within-profile leg
+  deltas inside that campaign only, never a published claim, baseline or
+  cross-runtime statement (see
+  [hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64)).
 
 ---
 

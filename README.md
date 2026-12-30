@@ -202,6 +202,7 @@ All environment captures conform to [`schemas/benchmark-env.schema.json`](schema
 | [docs/benchmark-philosophy.md](docs/benchmark-philosophy.md) | Why this repo exists and how results should be read |
 | [docs/methodology.md](docs/methodology.md) | Warmup, measurement, and statistical methodology |
 | [docs/hardware-profiles.md](docs/hardware-profiles.md) | Canonical hardware class definitions |
+| [docs/lab-pve-campaign-runbook.md](docs/lab-pve-campaign-runbook.md) | Operator runbook for the exploratory kernel-version axis campaign on the `lab-pve-vm-amd64` guests |
 | [docs/scenario-catalog.md](docs/scenario-catalog.md) | All scenarios with payloads and conditions |
 | [docs/protocol-comparison-matrix.md](docs/protocol-comparison-matrix.md) | Formal within-tier and cross-tier protocol matrix |
 | [docs/tls-zero-copy-benchmark-matrix.md](docs/tls-zero-copy-benchmark-matrix.md) | TLS A/B/C/D MUST-SHOULD-STRETCH matrix with labels, missing IDs, and `scripts/run-tls-matrix.sh` mapping |

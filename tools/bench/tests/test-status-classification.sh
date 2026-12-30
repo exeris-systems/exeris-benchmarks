@@ -1,147 +1,92 @@
 #!/usr/bin/env bash
-# test-status-classification.sh — test status classification logic
-# CREATE controlled temp files for each test case
+# test-status-classification.sh — the ten rows of the classification table in
+# docs/status-and-claim-eligibility.md ("Classification Test Cases"), plus the
+# final_reason codes that the table does not reach.
+#
+# runner_status, reproducibility_status and final_reason come from
+# classify_bench_status; claim_scope comes from normalize-result.sh, fed with that status.
 
 set -u
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$SCRIPT_DIR/lib/status.sh"
+BENCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DOC="$BENCH_DIR/../../docs/status-and-claim-eligibility.md"
+source "$BENCH_DIR/lib/status.sh"
 
-# Create temporary test directory
 TEST_DIR=$(mktemp -d)
-trap "rm -rf $TEST_DIR" EXIT
+trap 'rm -rf "$TEST_DIR"' EXIT
+FAILURES=0
+CHECKS=0
 
-echo "Testing status classification..."
+ROW='{"benchmark":"T","mode":"thrpt","forks":3,"primaryMetric":{"score":1000.0}}'
 
-# ============================================================================
-# Test 1: Successful benchmark run (exit 0, no failures)
-# ============================================================================
-echo "Test 1: Successful run..."
-TEST_LOG="$TEST_DIR/test1.log"
-TEST_JSON="$TEST_DIR/test1.json"
-TEST_JFR="$TEST_DIR/test1.jfr"
-TEST_METRICS="$TEST_DIR/test1-metrics.json"
+# check <name> <bench_rc> <pp_rc> <json content> <metadata y|n> <jfr y|n> <metrics y|n> \
+#       <runner> <repro> <reason> <claim_scope> [expected cases] [forks]
+check() {
+  local name="$1" rc="$2" pp="$3" json="$4" meta="$5" jfr="$6" metrics="$7"
+  local want="$8 $9 ${10} ${11}" cases="${12:-0}" forks="${13:-3}"
+  local d="$TEST_DIR/$name" status got scope
+  mkdir -p "$d"
+  echo "run finished" > "$d/c.log"
+  printf '%s' "$json" > "$d/c-jmh.json"
+  [[ "$jfr" == y ]] && echo data > "$d/c.jfr"
+  [[ "$metrics" == y ]] && echo '{"cpu":1.0}' > "$d/c-metrics.json"
+  local -a md=("" "" "" "" "" "" "")
+  [[ "$meta" == y ]] && md=(abc123 abc123 25.0.4 perf-box-amd64 1.0.0 tls-b3 baseline)
+  status=$(classify_bench_status "$rc" "$pp" "$d/c-jmh.json" "$d/c.jfr" "$d/c-metrics.json" "$d/c.log" "$cases" "${md[@]}")
+  printf '%s\n' "$status" > "$d/c.status.json"
+  echo '{}' > "$d/repro.json"
+  # normalize-result.sh reads the rows, so it gets an empty array where the JSON is unreadable
+  jq empty "$d/c-jmh.json" 2>/dev/null && cp "$d/c-jmh.json" "$d/n.json" || echo '[]' > "$d/n.json"
+  bash "$BENCH_DIR/normalize-result.sh" --jmh-json "$d/n.json" --status-json "$d/c.status.json" \
+    --repro-json "$d/repro.json" --output "$d/out.json" --forks "$forks" >/dev/null 2>"$d/err" || cat "$d/err"
+  scope=$(jq -r '.claim_scope' "$d/out.json" 2>/dev/null)
+  got="$(jq -r '[.runner_status, .reproducibility_status, .final_reason] | join(" ")' <<<"$status") $scope"
+  CHECKS=$((CHECKS + 1))
+  if [[ "$got" == "$want" ]]; then
+    echo "PASS: $name: $got"
+  else
+    echo "FAIL: $name: expected [$want], got [$got]"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
 
-# Create test artifacts
-cat > "$TEST_LOG" << 'EOF'
-[00:00:00] Starting benchmark...
-[00:00:05] Warmup iterations completed
-[00:00:10] Measurement iterations completed
-[00:00:15] Benchmark completed successfully
-EOF
+# doc_row <n>: the four expected values of row n, read from the documentation
+doc_row() {
+  awk -F'|' -v n="$1" '/^### Classification Test Cases/ {t=1; next} /^### / {t=0}
+    t && $2+0 == n && $2 ~ /^ *[0-9]+ *$/ {gsub(/ /,"",$7); gsub(/ /,"",$8); gsub(/ /,"",$9); gsub(/ /,"",$10); print $7, $8, $9, $10}' "$DOC"
+}
 
-echo '[{"benchmark":"Test","mode":"thrpt","value":1000.0}]' > "$TEST_JSON"
+# row <n> <bench_rc> <pp_rc> <json> <metadata> <jfr> <metrics> <runner> <repro> <reason> <scope>
+row() {
+  local n="$1"; shift
+  if [[ "$(doc_row "$n")" != "$7 $8 $9 ${10}" ]]; then
+    echo "FAIL: row $n of the documentation reads [$(doc_row "$n")], this test expects [$7 $8 $9 ${10}]"
+    FAILURES=$((FAILURES + 1))
+  fi
+  check "row$n" "$@"
+}
 
-touch "$TEST_JFR"
-echo '{"cpu":1.0}' > "$TEST_METRICS"
+#   n  rc pp json      meta jfr metrics
+row 1  0  0 "[$ROW]"   y y y  success complete             ok                       comparison_eligible
+row 2  0  0 "[$ROW]"   y n y  success incomplete_artifacts missing_jfr              descriptive_only
+row 3  0  0 "[$ROW]"   n y y  success incomplete_metadata  missing_metadata         descriptive_only
+row 4  0  0 "[$ROW]"   n n n  success incomplete_metadata  missing_metadata         descriptive_only
+row 5  0  0 "[]"       y y y  failed  not_assessable       empty_json               none
+row 6  0  0 "[]"       y n n  failed  not_assessable       empty_json               none
+row 7  1  0 "[$ROW]"   y y y  partial complete             partial_json             descriptive_partial
+row 8  1  0 "[$ROW]"   y n n  partial incomplete_artifacts partial_json             descriptive_partial
+row 9  1  0 "[]"       y y y  failed  not_assessable       benchmark_exit_nonzero   none
+row 10 0  1 "[$ROW]"   y y y  partial complete             postprocess_exit_nonzero descriptive_partial
 
-STATUS=$(classify_bench_status 0 0 "$TEST_JSON" "$TEST_JFR" "$TEST_METRICS" "$TEST_LOG")
-RUNNER_STATUS=$(echo "$STATUS" | jq -r '.runner_status')
-REPRO_STATUS=$(echo "$STATUS" | jq -r '.reproducibility_status')
-FAILED_CASES=$(echo "$STATUS" | jq -r '.failed_cases')
-
-if [[ "$RUNNER_STATUS" != "success" ]] || [[ "$REPRO_STATUS" != "complete" ]]; then
-  echo "FAIL: Expected runner_status=success, repro_status=complete. Got: $RUNNER_STATUS, $REPRO_STATUS"
-  exit 1
-fi
-if [[ "$FAILED_CASES" != "0" ]]; then
-  echo "FAIL: Expected failed_cases=0 for successful run. Got: $FAILED_CASES"
-  exit 1
-fi
-echo "PASS: Successful run classified correctly"
-
-# ============================================================================
-# Test 2: Benchmark failed with zero completed cases (exit nonzero)
-# ============================================================================
-echo "Test 2: Complete failure (zero cases)..."
-TEST_LOG="$TEST_DIR/test2.log"
-TEST_JSON="$TEST_DIR/test2.json"
-
-# Create test artifacts: empty JSON (no completed cases)
-cat > "$TEST_LOG" << 'EOF'
-[00:00:00] Starting benchmark...
-[00:00:02] ERROR: Benchmark failed with exception
-[00:00:02] FAIL: Unable to parse input
-EOF
-
-echo '[]' > "$TEST_JSON"
-
-STATUS=$(classify_bench_status 1 0 "$TEST_JSON" "" "" "$TEST_LOG")
-RUNNER_STATUS=$(echo "$STATUS" | jq -r '.runner_status')
-REPRO_STATUS=$(echo "$STATUS" | jq -r '.reproducibility_status')
-FAILED_CASES=$(echo "$STATUS" | jq -r '.failed_cases')
-LOG_FAILURES=$(echo "$STATUS" | jq -r '.log_failure_count')
-
-if [[ "$RUNNER_STATUS" != "benchmark_failed" ]] || [[ "$REPRO_STATUS" != "incomplete_artifacts" ]]; then
-  echo "FAIL: Expected runner_status=benchmark_failed, repro_status=incomplete_artifacts. Got: $RUNNER_STATUS, $REPRO_STATUS"
-  exit 1
-fi
-if [[ "$FAILED_CASES" -lt 1 ]]; then
-  echo "FAIL: Expected failed_cases >= 1 from log, got: $FAILED_CASES (log_failures: $LOG_FAILURES)"
-  exit 1
-fi
-echo "PASS: Complete failure classified correctly (failed_cases: $FAILED_CASES)"
-
-# ============================================================================
-# Test 3: Partial failure (some cases completed, but exit nonzero)
-# ============================================================================
-echo "Test 3: Partial failure..."
-TEST_LOG="$TEST_DIR/test3.log"
-TEST_JSON="$TEST_DIR/test3.json"
-
-cat > "$TEST_LOG" << 'EOF'
-[00:00:00] Starting benchmark...
-[00:00:03] 5 iterations completed
-[00:00:05] ERROR: Benchmark interrupted
-[00:00:05] FAIL: Timeout
-EOF
-
-echo '[{"benchmark":"Test","mode":"thrpt","value":1000.0},{"benchmark":"Test","mode":"thrpt","value":950.0}]' > "$TEST_JSON"
-
-STATUS=$(classify_bench_status 1 0 "$TEST_JSON" "" "" "$TEST_LOG")
-RUNNER_STATUS=$(echo "$STATUS" | jq -r '.runner_status')
-REPRO_STATUS=$(echo "$STATUS" | jq -r '.reproducibility_status')
-FAILED_CASES=$(echo "$STATUS" | jq -r '.failed_cases')
-JSON_COUNT=$(echo "$STATUS" | jq -r '.json_row_count')
-
-if [[ "$RUNNER_STATUS" != "partial" ]] || [[ "$REPRO_STATUS" != "incomplete_artifacts" ]]; then
-  echo "FAIL: Expected runner_status=partial, repro_status=incomplete_artifacts. Got: $RUNNER_STATUS, $REPRO_STATUS"
-  exit 1
-fi
-if [[ "$JSON_COUNT" -ne 2 ]]; then
-  echo "FAIL: Expected json_row_count=2, got: $JSON_COUNT"
-  exit 1
-fi
-echo "PASS: Partial failure classified correctly"
-
-# ============================================================================
-# Test 4: Postprocess failure (runner succeeds but metrics fail)
-# ============================================================================
-echo "Test 4: Postprocess failure..."
-TEST_LOG="$TEST_DIR/test4.log"
-TEST_JSON="$TEST_DIR/test4.json"
-
-cat > "$TEST_LOG" << 'EOF'
-[00:00:00] Starting benchmark...
-[00:00:10] Benchmark completed successfully
-EOF
-
-echo '[{"benchmark":"Test","mode":"thrpt","value":1000.0}]' > "$TEST_JSON"
-
-STATUS=$(classify_bench_status 0 1 "$TEST_JSON" "" "" "$TEST_LOG")
-RUNNER_STATUS=$(echo "$STATUS" | jq -r '.runner_status')
-REPRO_STATUS=$(echo "$STATUS" | jq -r '.reproducibility_status')
-FAILED_CASES=$(echo "$STATUS" | jq -r '.failed_cases')
-
-if [[ "$RUNNER_STATUS" != "postprocess_failed" ]] || [[ "$REPRO_STATUS" != "incomplete_artifacts" ]]; then
-  echo "FAIL: Expected runner_status=postprocess_failed, repro_status=incomplete_artifacts. Got: $RUNNER_STATUS, $REPRO_STATUS"
-  exit 1
-fi
-if [[ "$FAILED_CASES" != "0" ]]; then
-  echo "FAIL: Expected failed_cases=0 for postprocess failure, got: $FAILED_CASES"
-  exit 1
-fi
-echo "PASS: Postprocess failure classified correctly"
+# Outside the table
+check missing-metrics    0 0 "[$ROW]" y y n success incomplete_artifacts missing_metrics descriptive_only
+check invalid-json       0 0 "[{"     y y y failed  not_assessable       invalid_json    none
+check missing-cases      0 0 "[$ROW]" y y y partial complete             partial_json    descriptive_partial 3
+check fewer-than-3-forks 0 0 "[$ROW]" y y y success complete             ok              descriptive_only 0 1
 
 echo ""
-echo "All status classification tests passed!"
+if [[ $FAILURES -gt 0 ]]; then
+  echo "FAILED: $FAILURES failure(s) in $CHECKS checks"
+  exit 1
+fi
+echo "All status classification tests passed ($CHECKS checks)"

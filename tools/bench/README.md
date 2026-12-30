@@ -68,6 +68,10 @@ Current status enums in `.status.json`:
 
 - `runner_status`: `success | partial | failed`
 - `reproducibility_status`: `complete | incomplete_artifacts | incomplete_metadata | not_assessable`
+- `final_reason`: `ok | partial_json | empty_json | invalid_json | benchmark_exit_nonzero | postprocess_exit_nonzero | missing_jfr | missing_metrics | missing_metadata`
+
+`normalize-result.sh` derives `claim_scope` from these three fields and the fork count. The table is in
+`docs/status-and-claim-eligibility.md`; `tests/test-status-classification.sh` covers each of its rows.
 
 `write_cmd_artifacts` stores the executed command and initializes an empty `.jvm-args.txt`; `run-jmh-case.sh` then writes the full runtime JVM args list to `.jvm-args.txt`.
 

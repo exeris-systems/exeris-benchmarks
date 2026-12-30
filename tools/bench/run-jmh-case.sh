@@ -572,6 +572,7 @@ if command -v jq >/dev/null 2>&1; then
     (.runner_status == "success" or .runner_status == "partial" or .runner_status == "failed") and
     (.reproducibility_status | type == "string") and
       (.reproducibility_status == "complete" or .reproducibility_status == "incomplete_artifacts" or .reproducibility_status == "incomplete_metadata" or .reproducibility_status == "not_assessable") and
+    (.final_reason | IN("ok", "partial_json", "empty_json", "invalid_json", "benchmark_exit_nonzero", "postprocess_exit_nonzero", "missing_jfr", "missing_metrics", "missing_metadata")) and
     (.json_row_count | type == "number") and
     (.failed_cases | type == "number") and
     (.benchmark_exit_code | type == "number") and

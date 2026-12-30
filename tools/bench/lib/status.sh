@@ -347,52 +347,74 @@ classify_bench_status() {
 
   artifact_completeness=$(LC_ALL=C awk -v p="$present_artifacts" -v e="$expected_artifacts" 'BEGIN { if (e <= 0) { printf "1.00" } else { printf "%.2f", p / e } }')
 
-  # Runner classification:
-  # success: bench_rc=0, json_count>0, failed_cases=0
-  # partial: json_count>0 and (bench_rc!=0 or failed_cases>0)
-  # failed: json_count=0 and bench_rc!=0, or bench_rc=0 and json_count>0 and postprocess_rc!=0
-  # fallback failed otherwise
-  if [[ $bench_rc -eq 0 && "$json_count" -gt 0 && $postprocess_rc -ne 0 ]]; then
-    # Canonical value per schemas/benchmark-result.schema.json: failed (not benchmark_failed/postprocess_failed)
-    runner_status="failed"
-    reason="Benchmark completed but postprocessing failed (postprocess_rc=$postprocess_rc)"
-  elif [[ $bench_rc -eq 0 && "$json_count" -gt 0 && "$failed_cases" -eq 0 ]]; then
-    runner_status="success"
-  elif [[ "$json_count" -gt 0 && ($bench_rc -ne 0 || "$failed_cases" -gt 0) ]]; then
-    runner_status="partial"
+  # Classification table: docs/status-and-claim-eligibility.md, "Classification Test Cases".
+  #
+  # runner_status:
+  #   success: bench_rc=0, rows present, no failed case, postprocessing succeeded
+  #   partial: rows present, but bench_rc!=0, a failed case, or postprocessing failed
+  #   failed:  no rows
+  local metadata_complete=true
+  if [[ -z "$benchmark_commit_sha" || -z "$target_commit_sha" || -z "$jdk_version" || \
+        -z "$hardware_profile" || -z "$manifest_version" || -z "$scenario_id" || \
+        -z "$scenario_classification" ]]; then
+    metadata_complete=false
+  fi
+
+  local final_reason=""
+  if [[ "$json_count" -gt 0 ]]; then
     if [[ $bench_rc -ne 0 ]]; then
+      runner_status="partial"
+      final_reason="partial_json"
       reason="Benchmark exited non-zero with $json_count/$((json_count + failed_cases)) cases completed"
-    else
+    elif [[ "$failed_cases" -gt 0 ]]; then
+      runner_status="partial"
+      final_reason="partial_json"
       reason="$failed_cases failures detected in $((json_count + failed_cases)) cases"
+    elif [[ $postprocess_rc -ne 0 ]]; then
+      runner_status="partial"
+      final_reason="postprocess_exit_nonzero"
+      reason="Benchmark completed but postprocessing failed (postprocess_rc=$postprocess_rc)"
+    else
+      runner_status="success"
     fi
-  elif [[ $bench_rc -eq 0 && "$json_count" -eq 0 ]]; then
-    # Canonical value per schemas/benchmark-result.schema.json: failed (not benchmark_failed/postprocess_failed)
+  else
     runner_status="failed"
-    reason="Benchmark returned zero exit code but completed zero cases"
-    if [[ $expected_case_count -le 0 && $failed_cases -eq 0 ]]; then
-      failed_cases=1
+    if [[ $bench_rc -ne 0 ]]; then
+      final_reason="benchmark_exit_nonzero"
+      reason="Benchmark failed with zero cases completed (exit code=$bench_rc)"
+    else
+      final_reason="empty_json"
+      if [[ -s "$json_file" ]] && command -v jq >/dev/null 2>&1 && ! jq empty "$json_file" 2>/dev/null; then
+        final_reason="invalid_json"
+      fi
+      reason="Benchmark returned zero exit code but completed zero cases"
     fi
-  elif [[ "$json_count" -eq 0 && $bench_rc -ne 0 ]]; then
-    # Canonical value per schemas/benchmark-result.schema.json: failed (not benchmark_failed/postprocess_failed)
-    runner_status="failed"
-    reason="Benchmark failed with zero cases completed (exit code=$bench_rc)"
     # Preserve formal expected-case math; only fallback to 1 when expected count was unavailable.
     if [[ $expected_case_count -le 0 && $failed_cases -eq 0 ]]; then
       failed_cases=1
     fi
-  else
-    # Canonical value per schemas/benchmark-result.schema.json: failed (not benchmark_failed/postprocess_failed)
-    runner_status="failed"
-    reason="Unable to classify status (contract drift: unclassifiable combination)"
   fi
 
-  # Determine reproducibility status with canonical values only.
-  if [[ "$runner_status" == "success" ]]; then
-    reproducibility_status="complete"
-  elif [[ "$runner_status" == "partial" || "$runner_status" == "failed" ]]; then
-    reproducibility_status="incomplete_artifacts"
-  else
+  # reproducibility_status: a failed run is not assessable; otherwise missing metadata
+  # is named before missing artifacts (incomplete_artifacts was set above).
+  if [[ "$runner_status" == "failed" ]]; then
     reproducibility_status="not_assessable"
+  elif [[ "$metadata_complete" == "false" ]]; then
+    reproducibility_status="incomplete_metadata"
+    [[ -n "$reason" ]] || reason="Required reproducibility metadata missing"
+  fi
+
+  if [[ -z "$final_reason" ]]; then
+    case "$reproducibility_status" in
+      incomplete_metadata) final_reason="missing_metadata" ;;
+      incomplete_artifacts)
+        if [[ -n "$jfr_file" && "$jfr_collected" == "false" ]]; then
+          final_reason="missing_jfr"
+        else
+          final_reason="missing_metrics"
+        fi ;;
+      *) final_reason="ok" ;;
+    esac
   fi
 
   # Propagate metrics warnings as informational reason when run succeeded but reason is still empty
@@ -400,23 +422,11 @@ classify_bench_status() {
     reason="Metrics reported $metrics_warning_count warning(s)"
   fi
 
-    # Metadata validation: align with schema enum for incomplete_metadata
-    # Reference: schemas/benchmark-result.schema.json line 91
-    if [[ "$runner_status" == "success" || "$runner_status" == "partial" ]]; then
-      if [[ -z "$benchmark_commit_sha" || -z "$target_commit_sha" || -z "$jdk_version" || \
-            -z "$hardware_profile" || -z "$manifest_version" || -z "$scenario_id" || \
-            -z "$scenario_classification" ]]; then
-        reproducibility_status="incomplete_metadata"
-        if [[ -z "$reason" ]]; then
-          reason="Required reproducibility metadata missing"
-        fi
-      fi
-    fi
-
   cat <<EOF
 {
   "runner_status": "$runner_status",
   "reproducibility_status": "$reproducibility_status",
+  "final_reason": "$final_reason",
   "reason": "$reason",
   "json_row_count": $json_count,
   "expected_case_count": $expected_case_count,

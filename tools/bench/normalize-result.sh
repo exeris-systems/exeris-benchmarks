@@ -74,32 +74,23 @@ fi
 
 # Extract fields from status JSON
 RUNNER_STATUS=$(jq -r '.runner_status // "failed"' "$STATUS_JSON")
-POSTPROCESS_RC=$(jq -r '.postprocess_rc // 0' "$STATUS_JSON")
-METRICS_COLLECTED=$(jq -r '.metrics_collected // false' "$STATUS_JSON")
+REPRO_STATUS=$(jq -r '.reproducibility_status // "not_assessable"' "$STATUS_JSON")
+# The classifier (lib/status.sh) decides the reason; it is not derived a second time here.
+FINAL_REASON=$(jq -r '.final_reason // empty' "$STATUS_JSON")
+[[ -n "$FINAL_REASON" ]] || { echo "ERROR: $STATUS_JSON has no final_reason; it was not written by the current lib/status.sh" >&2; exit 1; }
 
-# Derive claim_scope
-if [[ "$RUNNER_STATUS" == "success" && "$EXECUTION_CLASS" == "guard" ]]; then
-  CLAIM_SCOPE="comparison_eligible"
-else
-  CLAIM_SCOPE="descriptive_only"
-fi
-
-# Derive final_reason
-if [[ "$RUNNER_STATUS" == "success" ]]; then
-  FINAL_REASON="ok"
-elif [[ "$RUNNER_STATUS" == "failed" ]]; then
-  if [[ "$POSTPROCESS_RC" != "0" ]]; then
-    FINAL_REASON="postprocess_exit_nonzero"
-  elif [[ "$METRICS_COLLECTED" == "false" ]]; then
-    FINAL_REASON="missing_metrics"
-  else
-    FINAL_REASON="benchmark_exit_nonzero"
-  fi
-elif [[ "$RUNNER_STATUS" == "partial" ]]; then
-  FINAL_REASON="partial_json"
-else
-  FINAL_REASON="benchmark_exit_nonzero"
-fi
+# Derive claim_scope (docs/status-and-claim-eligibility.md). A complete run with fewer
+# than 3 forks is iteration-only and stays descriptive_only.
+case "$RUNNER_STATUS" in
+  success)
+    if [[ "$REPRO_STATUS" == "complete" && "$FINAL_REASON" == "ok" && "$EXECUTION_CLASS" == "guard" ]]; then
+      CLAIM_SCOPE="comparison_eligible"
+    else
+      CLAIM_SCOPE="descriptive_only"
+    fi ;;
+  partial) CLAIM_SCOPE="descriptive_partial" ;;
+  *)       CLAIM_SCOPE="none" ;;
+esac
 
 # Build metrics from raw JMH JSON
 # For thrpt: mean of primaryMetric.score
@@ -112,7 +103,7 @@ METRICS_JSON=$(jq -n \
     [ $entries[]
       | select(.mode == "thrpt")
       | {
-          key: ((.benchmark // "unknown")|tostring) + "|payload=" + (
+          key: (((.benchmark // "unknown")|tostring) + "|payload=" + (
             ((.params // {}) as $params
              | if ($params | type) == "object" then
                  ($params.payloadBytes // $params.payload // "unknown")
@@ -121,7 +112,7 @@ METRICS_JSON=$(jq -n \
                end
             )
             | tostring
-          ),
+          )),
           value: .primaryMetric.score
         }
       | select(.value != null)
@@ -132,7 +123,7 @@ METRICS_JSON=$(jq -n \
     [ $entries[]
       | select(.mode == "sample")
       | {
-          key: ((.benchmark // "unknown")|tostring) + "|payload=" + (
+          key: (((.benchmark // "unknown")|tostring) + "|payload=" + (
             ((.params // {}) as $params
              | if ($params | type) == "object" then
                  ($params.payloadBytes // $params.payload // "unknown")
@@ -141,7 +132,7 @@ METRICS_JSON=$(jq -n \
                end
             )
             | tostring
-          ),
+          )),
           value: (.primaryMetric.scorePercentiles["50.0"] // null)
         }
       | select(.value != null)
@@ -149,7 +140,7 @@ METRICS_JSON=$(jq -n \
     [ $entries[]
       | select(.mode == "sample")
       | {
-          key: ((.benchmark // "unknown")|tostring) + "|payload=" + (
+          key: (((.benchmark // "unknown")|tostring) + "|payload=" + (
             ((.params // {}) as $params
              | if ($params | type) == "object" then
                  ($params.payloadBytes // $params.payload // "unknown")
@@ -158,7 +149,7 @@ METRICS_JSON=$(jq -n \
                end
             )
             | tostring
-          ),
+          )),
           value: (.primaryMetric.scorePercentiles["99.0"] // null)
         }
       | select(.value != null)
@@ -166,7 +157,7 @@ METRICS_JSON=$(jq -n \
     [ $entries[]
       | select(.mode == "sample")
       | {
-          key: ((.benchmark // "unknown")|tostring) + "|payload=" + (
+          key: (((.benchmark // "unknown")|tostring) + "|payload=" + (
             ((.params // {}) as $params
              | if ($params | type) == "object" then
                  ($params.payloadBytes // $params.payload // "unknown")
@@ -175,7 +166,7 @@ METRICS_JSON=$(jq -n \
                end
             )
             | tostring
-          ),
+          )),
           value: (.primaryMetric.scorePercentiles["99.9"] // null)
         }
       | select(.value != null)

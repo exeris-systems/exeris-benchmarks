@@ -5,23 +5,34 @@
 # until a caller invokes bench_roles_configure, and with no role parameter set
 # that call leaves every role on the local host and opens no connection.
 #
-# Roles:   sut      the benchmark target, and the host the runner script runs on
+# Roles:   sut      the benchmark target
 #          db       PostgreSQL
 #          loadgen  the load driver
 #
+# BENCH_ORCHESTRATOR_ROLE names the role host the runner is started on:
+#   sut      the default, and the only value for a run with a local role.
+#   loadgen  needs all three role hosts. The runner reaches the SUT host over SSH
+#            (tools/bench/sut-agent.sh) before and after the measurement window.
+#            During the window only the target and a sampler that writes a local
+#            file run there, and the runner waits for the load driver. The control
+#            connections are opened before warm-up, are held without keepalive
+#            messages, and serve every later command.
+#
 # Role parameters (each defaults to the local host):
-#   BENCH_SUT_HOST      address or name of this host, as the load generator
-#                       reaches it. Never an SSH destination: the runner must be
-#                       started on the SUT host.
+#   BENCH_SUT_HOST      address or name of the SUT host, as the load generator
+#                       reaches it. With BENCH_ORCHESTRATOR_ROLE=loadgen it is
+#                       [user@]host, an SSH destination.
 #   BENCH_DB_HOST       [user@]host of the database host (SSH destination)
-#   BENCH_LOADGEN_HOST  [user@]host of the load-generator host (SSH destination)
+#   BENCH_LOADGEN_HOST  [user@]host of the load-generator host (SSH destination
+#                       unless the runner is started there)
 #
 # One place for the addresses: BENCH_ROLES_FILE names a KEY=VALUE file that may
 # set the three parameters and the keys below. Values already present in the
 # environment (or given on the runner's command line) win over the file.
-#   BENCH_DB_REPO_DIR, BENCH_LOADGEN_REPO_DIR
+#   BENCH_ORCHESTRATOR_ROLE   sut or loadgen, see above                  [sut]
+#   BENCH_SUT_REPO_DIR, BENCH_DB_REPO_DIR, BENCH_LOADGEN_REPO_DIR
 #                       path of the repository checkout on that host
-#                       [same absolute path as on the SUT host]
+#                       [same absolute path as on the runner's host]
 #   BENCH_ROLE_SSH_OPTS extra ssh options, space separated (e.g. "-F /path/config")
 #   BENCH_DB_RUNTIME    how PostgreSQL runs on the database host: compose (the
 #                       repository's compose file) or native (the distribution
@@ -32,7 +43,7 @@
 # are refused for the real lab contracts and comparison-eligible runs, and are
 # otherwise reported and tagged on the result.
 #
-# A host value is resolved once, on the SUT host, to the LAN address every URL
+# A host value is resolved once, on the runner's host, to the LAN address every URL
 # uses: `ssh -G <host>` gives the configured HostName (so an SSH alias works),
 # then the resolver gives its IPv4 address. Requests and queries go straight to
 # that address; SSH carries control commands and the driver's stdout only, and
@@ -57,15 +68,23 @@ _BENCH_ROLE_HOSTS_SH_LOADED=1
 
 BENCH_ROLE_MODE=0
 BENCH_ROLE_DB_REMOTE=0
+# 1 when the load driver runs on another host than the target, wherever the runner is.
 BENCH_ROLE_LOADGEN_REMOTE=0
+# 1 when the runner is on the load-generator host.
+BENCH_ROLE_SUT_REMOTE=0
 BENCH_ROLE_SUT_ADDR="localhost"
 BENCH_ROLE_DB_ADDR="localhost"
+# SSH destination of a role; empty = the runner's own host.
+BENCH_ROLE_SUT_DEST=""
 BENCH_ROLE_DB_DEST=""
 BENCH_ROLE_LOADGEN_DEST=""
+BENCH_ROLE_SUT_REPO=""
 BENCH_ROLE_DB_REPO=""
 BENCH_ROLE_LOADGEN_REPO=""
 BENCH_ROLE_SSH_CONTROL_DIR=""
 BENCH_ROLE_SSH_ARGS=()
+BENCH_ROLE_SSH_RUN=()
+BENCH_ROLE_SUT_ENV=()
 BENCH_ROLE_GATES_OVERALL=""
 BENCH_ROLE_COMMITS_EQUAL=""
 BENCH_ROLE_DB_CONTAINER="exeris-benchmark-db"
@@ -79,6 +98,8 @@ declare -A BENCH_ROLE_BOOT_ID=()
 declare -A BENCH_ROLE_REMOTE_TMP=()
 declare -A BENCH_ROLE_STEAL_SNAP=()
 declare -A BENCH_ROLE_NET_SNAP=()
+declare -A BENCH_ROLE_CPU_SNAP=()
+declare -A BENCH_ROLE_MASTER_SNAP=()
 declare -A BENCH_ROLE_CLOCK=()
 declare -A BENCH_ROLE_ORCH_SNAP=()
 declare -A BENCH_ROLE_EVIDENCE=()
@@ -146,13 +167,13 @@ bench_roles_load_file() {
       value="${BASH_REMATCH[1]}"
     fi
     case "$key" in
-      BENCH_SUT_HOST|BENCH_DB_HOST|BENCH_LOADGEN_HOST|BENCH_DB_REPO_DIR|BENCH_LOADGEN_REPO_DIR|BENCH_ROLE_SSH_OPTS|BENCH_DB_RUNTIME)
+      BENCH_SUT_HOST|BENCH_DB_HOST|BENCH_LOADGEN_HOST|BENCH_ORCHESTRATOR_ROLE|BENCH_SUT_REPO_DIR|BENCH_DB_REPO_DIR|BENCH_LOADGEN_REPO_DIR|BENCH_ROLE_SSH_OPTS|BENCH_DB_RUNTIME)
         if [[ -z "${!key:-}" ]]; then
           printf -v "$key" '%s' "$value"
         fi
         ;;
       *)
-        echo "ERROR: roles file $file: unknown key '$key' (allowed: BENCH_SUT_HOST, BENCH_DB_HOST, BENCH_LOADGEN_HOST, BENCH_DB_REPO_DIR, BENCH_LOADGEN_REPO_DIR, BENCH_ROLE_SSH_OPTS, BENCH_DB_RUNTIME)" >&2
+        echo "ERROR: roles file $file: unknown key '$key' (allowed: BENCH_SUT_HOST, BENCH_DB_HOST, BENCH_LOADGEN_HOST, BENCH_ORCHESTRATOR_ROLE, BENCH_SUT_REPO_DIR, BENCH_DB_REPO_DIR, BENCH_LOADGEN_REPO_DIR, BENCH_ROLE_SSH_OPTS, BENCH_DB_RUNTIME)" >&2
         return 1
         ;;
     esac
@@ -218,6 +239,19 @@ bench_roles_configure() {
     *) echo "ERROR: BENCH_DB_RUNTIME must be compose or native, is '${BENCH_DB_RUNTIME}'" >&2; return 1 ;;
   esac
 
+  BENCH_ORCHESTRATOR_ROLE="${BENCH_ORCHESTRATOR_ROLE:-sut}"
+  case "$BENCH_ORCHESTRATOR_ROLE" in
+    sut) ;;
+    loadgen)
+      if bench_role_is_local "$BENCH_SUT_HOST" || bench_role_is_local "$BENCH_DB_HOST" || bench_role_is_local "$BENCH_LOADGEN_HOST"; then
+        echo "ERROR: BENCH_ORCHESTRATOR_ROLE=loadgen needs all three role hosts (BENCH_SUT_HOST, BENCH_DB_HOST, BENCH_LOADGEN_HOST)." >&2
+        return 1
+      fi
+      BENCH_ROLE_SUT_REMOTE=1
+      ;;
+    *) echo "ERROR: BENCH_ORCHESTRATOR_ROLE must be sut or loadgen, is '${BENCH_ORCHESTRATOR_ROLE}'" >&2; return 1 ;;
+  esac
+
   bench_role_is_local "$BENCH_DB_HOST" || BENCH_ROLE_DB_REMOTE=1
   bench_role_is_local "$BENCH_LOADGEN_HOST" || BENCH_ROLE_LOADGEN_REMOTE=1
 
@@ -245,7 +279,7 @@ bench_roles_configure() {
   local tool
   for tool in ssh jq git; do
     if ! command -v "$tool" >/dev/null 2>&1; then
-      echo "ERROR: running a role on another host requires '$tool' on the SUT host" >&2
+      echo "ERROR: running a role on another host requires '$tool' on the runner's host" >&2
       return 1
     fi
   done
@@ -256,14 +290,26 @@ bench_roles_configure() {
       return 1
     fi
     BENCH_ROLE_SUT_ADDR="$(bench_role_resolve_address "$BENCH_SUT_HOST")" || return 1
-    if ! bench_role_address_is_local "$BENCH_ROLE_SUT_ADDR"; then
-      echo "ERROR: --sut-host '${BENCH_SUT_HOST}' resolves to ${BENCH_ROLE_SUT_ADDR}, which is not an address of this host." >&2
-      echo "       The runner starts, pins and samples the target as local operations: start it on the SUT host." >&2
-      return 1
-    fi
-    BENCH_ROLE_LOADGEN_DEST="$BENCH_LOADGEN_HOST"
-    BENCH_ROLE_LOADGEN_REPO="${BENCH_LOADGEN_REPO_DIR:-$repo_root}"
     BENCH_ROLE_EVIDENCE[loadgen_addr]="$(bench_role_resolve_address "$BENCH_LOADGEN_HOST")" || return 1
+    if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+      if ! bench_role_address_is_local "${BENCH_ROLE_EVIDENCE[loadgen_addr]}"; then
+        echo "ERROR: BENCH_ORCHESTRATOR_ROLE=loadgen, but --loadgen-host '${BENCH_LOADGEN_HOST}' resolves to ${BENCH_ROLE_EVIDENCE[loadgen_addr]}, which is not an address of this host." >&2
+        echo "       Start the runner on the load-generator host." >&2
+        return 1
+      fi
+      BENCH_ROLE_SUT_DEST="$BENCH_SUT_HOST"
+      BENCH_ROLE_SUT_REPO="${BENCH_SUT_REPO_DIR:-$repo_root}"
+      BENCH_ROLE_LOADGEN_REPO="$repo_root"
+    else
+      if ! bench_role_address_is_local "$BENCH_ROLE_SUT_ADDR"; then
+        echo "ERROR: --sut-host '${BENCH_SUT_HOST}' resolves to ${BENCH_ROLE_SUT_ADDR}, which is not an address of this host." >&2
+        echo "       With BENCH_ORCHESTRATOR_ROLE=sut the runner starts, pins and samples the target as local operations: start it on the SUT host." >&2
+        return 1
+      fi
+      BENCH_ROLE_SUT_REPO="$repo_root"
+      BENCH_ROLE_LOADGEN_DEST="$BENCH_LOADGEN_HOST"
+      BENCH_ROLE_LOADGEN_REPO="${BENCH_LOADGEN_REPO_DIR:-$repo_root}"
+    fi
   elif ! bench_role_is_local "$BENCH_SUT_HOST"; then
     echo "ERROR: --sut-host is set but the load generator is local; the request path would stay on loopback. Drop --sut-host or set --loadgen-host." >&2
     return 1
@@ -303,33 +349,49 @@ bench_roles_ssh_init() {
   [[ -n "$BENCH_ROLE_SSH_CONTROL_DIR" ]] && return 0
   BENCH_ROLE_SSH_CONTROL_DIR="$(mktemp -d "${TMPDIR:-/tmp}/bench-role-ssh.XXXXXX")"
   _bench_role_user_ssh_opts
+  local alive=5
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    # A held connection sends nothing while a window runs, so a dead peer is found by a
+    # deadline on each command instead (see bench_roles_check_connections).
+    alive=0
+    BENCH_ROLE_SSH_RUN=(timeout "${BENCH_ROLE_SSH_COMMAND_TIMEOUT:-600}")
+  fi
   BENCH_ROLE_SSH_ARGS=(
     -o BatchMode=yes
     -o "ConnectTimeout=${BENCH_ROLE_SSH_CONNECT_TIMEOUT:-10}"
     -o ControlMaster=auto
     -o "ControlPath=${BENCH_ROLE_SSH_CONTROL_DIR}/%C"
     -o ControlPersist=yes
-    -o ServerAliveInterval=5
+    -o "ServerAliveInterval=${alive}"
     -o ServerAliveCountMax=3
     -o ClearAllForwardings=yes
     "${BENCH_ROLE_USER_SSH_OPTS[@]}"
   )
 }
 
-# bench_role_ssh <dest> <command string>   (stdin closed)
+# bench_role_ssh <dest> <command string>   (stdin closed; an empty dest is this host)
 bench_role_ssh() {
   local dest="$1"; shift
-  ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$dest" "$@"
+  if [[ -z "$dest" ]]; then
+    bash -c "$*" </dev/null
+    return
+  fi
+  "${BENCH_ROLE_SSH_RUN[@]}" ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$dest" "$@"
 }
 
 # bench_role_ssh_stdin <dest> <command string>   (stdin forwarded)
 bench_role_ssh_stdin() {
   local dest="$1"; shift
-  ssh "${BENCH_ROLE_SSH_ARGS[@]}" "$dest" "$@"
+  if [[ -z "$dest" ]]; then
+    bash -c "$*"
+    return
+  fi
+  "${BENCH_ROLE_SSH_RUN[@]}" ssh "${BENCH_ROLE_SSH_ARGS[@]}" "$dest" "$@"
 }
 
 _bench_role_dest() {
   case "$1" in
+    sut)     printf '%s\n' "$BENCH_ROLE_SUT_DEST" ;;
     db)      printf '%s\n' "$BENCH_ROLE_DB_DEST" ;;
     loadgen) printf '%s\n' "$BENCH_ROLE_LOADGEN_DEST" ;;
     *)       printf '\n' ;;
@@ -338,18 +400,31 @@ _bench_role_dest() {
 
 _bench_role_repo() {
   case "$1" in
+    sut)     printf '%s\n' "$BENCH_ROLE_SUT_REPO" ;;
     db)      printf '%s\n' "$BENCH_ROLE_DB_REPO" ;;
     loadgen) printf '%s\n' "$BENCH_ROLE_LOADGEN_REPO" ;;
     *)       printf '\n' ;;
   esac
 }
 
-# Roles that run on another host, one per line.
+# Roles the runner reaches over SSH, one per line.
 bench_roles_remote() {
+  [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]] && printf 'sut\n'
+  [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && printf 'db\n'
+  [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" && "$BENCH_ROLE_SUT_REMOTE" != "1" ]] && printf 'loadgen\n'
+  return 0
+}
+
+# Every role with a host of its own, one per line; the SUT host always.
+bench_roles_all() {
+  printf 'sut\n'
   [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && printf 'db\n'
   [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]] && printf 'loadgen\n'
   return 0
 }
+
+# The role whose host the runner is on.
+bench_roles_here() { if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then echo loadgen; else echo sut; fi; }
 
 # bench_role_in_repo <role> <command string>: run in that role's checkout.
 bench_role_in_repo() {
@@ -362,6 +437,53 @@ _bench_role_master_pid() {
   ssh "${BENCH_ROLE_SSH_ARGS[@]}" -O check "$1" 2>&1 | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1
 }
 
+# bench_role_tmp <role>: sets BENCH_ROLE_REMOTE_TMP[<role>], a directory on that host removed by cleanup.
+bench_role_tmp() {
+  local role="$1"
+  [[ -z "${BENCH_ROLE_REMOTE_TMP[$role]:-}" ]] || return 0
+  BENCH_ROLE_REMOTE_TMP[$role]="$(bench_role_ssh "$(_bench_role_dest "$role")" "mktemp -d /tmp/bench-role.XXXXXX" | tr -d '[:space:]')"
+  [[ -n "${BENCH_ROLE_REMOTE_TMP[$role]}" ]] \
+    || { echo "ERROR: role '$role': cannot create a temporary directory on its host" >&2; return 1; }
+}
+
+# bench_role_sut_agent <operation> <argument>...
+# tools/bench/sut-agent.sh in the SUT checkout, with BENCH_ROLE_SUT_ENV (K=V words) exported.
+bench_role_sut_agent() {
+  local cmd="env" word
+  for word in "${BENCH_ROLE_SUT_ENV[@]}" tools/bench/sut-agent.sh "$@"; do cmd+=" $(_bench_role_sq "$word")"; done
+  bench_role_in_repo sut "$cmd"
+}
+
+# bench_role_pull <role> <remote dir> <local dir>: copies the directory's content.
+bench_role_pull() {
+  bench_role_ssh "$(_bench_role_dest "$1")" "tar -C $(_bench_role_sq "$2") -cf - ." | tar -C "$3" -xf -
+}
+
+# bench_roles_check_connections
+# Every held connection answers within 30 s. One that does not is dropped, so that the next command
+# opens a new one or fails quickly, and the call returns 1.
+bench_roles_check_connections() {
+  local role dest rc=0
+  while IFS= read -r role; do
+    [[ -n "$role" ]] || continue
+    dest="$(_bench_role_dest "$role")"
+    timeout 30 ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$dest" true >/dev/null 2>&1 && continue
+    ssh "${BENCH_ROLE_SSH_ARGS[@]}" -O exit "$dest" >/dev/null 2>&1 || true
+    echo "WARNING: the control connection to role '$role' does not answer" >&2
+    rc=1
+  done < <(bench_roles_remote)
+  return "$rc"
+}
+
+# bench_roles_connections_snapshot <label>: the pid of every control master, "<role>=<pid> ...".
+bench_roles_connections_snapshot() {
+  local role out=""
+  while IFS= read -r role; do
+    [[ -n "$role" ]] && out+="${out:+ }${role}=$(_bench_role_master_pid "$(_bench_role_dest "$role")" || true)"
+  done < <(bench_roles_remote)
+  BENCH_ROLE_MASTER_SNAP[$1]="$out"
+}
+
 # --- preflight --------------------------------------------------------------
 
 # bench_roles_preflight <repo_root> <client_cpu_affinity>
@@ -370,19 +492,20 @@ _bench_role_master_pid() {
 # multi-host topology run on one OS instance.
 bench_roles_preflight() {
   local repo_root="$1" client_affinity="${2:-}"
-  local role dest repo info err_file mismatch=0
+  local role dest repo info err_file mismatch=0 here commit
+  here="$(bench_roles_here)"
 
   bench_roles_ssh_init
 
   commit="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
   if [[ -z "$commit" ]]; then
-    echo "ERROR: cannot read the commit of the SUT checkout at $repo_root" >&2
+    echo "ERROR: cannot read the commit of the checkout at $repo_root" >&2
     return 1
   fi
-  BENCH_ROLE_COMMIT[sut]="$commit"
-  BENCH_ROLE_HOSTNAME[sut]="$(uname -n)"
-  BENCH_ROLE_BOOT_ID[sut]="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '[:space:]')"
-  BENCH_ROLE_DIRTY[sut]="$(git -C "$repo_root" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d '[:space:]')"
+  BENCH_ROLE_COMMIT[$here]="$commit"
+  BENCH_ROLE_HOSTNAME[$here]="$(uname -n)"
+  BENCH_ROLE_BOOT_ID[$here]="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '[:space:]')"
+  BENCH_ROLE_DIRTY[$here]="$(git -C "$repo_root" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d '[:space:]')"
 
   while IFS= read -r role; do
     [[ -n "$role" ]] || continue
@@ -399,7 +522,7 @@ bench_roles_preflight() {
     BENCH_ROLE_HOSTNAME[$role]="$(sed -n '2p' <<<"$info" | tr -d '[:space:]')"
     BENCH_ROLE_DIRTY[$role]="$(sed -n '3p' <<<"$info" | tr -d '[:space:]')"
     BENCH_ROLE_BOOT_ID[$role]="$(sed -n '4p' <<<"$info" | tr -d '[:space:]')"
-    if [[ "${BENCH_ROLE_COMMIT[$role]}" != "${BENCH_ROLE_COMMIT[sut]}" ]]; then
+    if [[ "${BENCH_ROLE_COMMIT[$role]}" != "$commit" ]]; then
       mismatch=1
     fi
   done < <(bench_roles_remote)
@@ -407,7 +530,7 @@ bench_roles_preflight() {
   if [[ "$mismatch" == "1" ]]; then
     BENCH_ROLE_COMMITS_EQUAL="fail"
     echo "ERROR: gate role_commits_equal failed: the role checkouts are on different commits; refusing to start." >&2
-    echo "       sut      ${BENCH_ROLE_HOSTNAME[sut]}  ${BENCH_ROLE_COMMIT[sut]}  ($repo_root)" >&2
+    printf '       %-8s %s  %s  (%s)\n' "$here" "${BENCH_ROLE_HOSTNAME[$here]}" "$commit" "$repo_root" >&2
     while IFS= read -r role; do
       [[ -n "$role" ]] || continue
       printf '       %-8s %s  %s  (%s:%s)\n' "$role" "${BENCH_ROLE_HOSTNAME[$role]}" "${BENCH_ROLE_COMMIT[$role]}" \
@@ -458,12 +581,12 @@ bench_roles_preflight() {
       return 1
     fi
     if ! command -v psql >/dev/null 2>&1; then
-      echo "ERROR: role 'db' is on another host, so seeding and diagnostics need psql on the SUT host (package postgresql-client)" >&2
+      echo "ERROR: role 'db' is on another host, so seeding and diagnostics need psql on the runner's host (package postgresql-client)" >&2
       return 1
     fi
     if command -v docker >/dev/null 2>&1 \
        && docker ps --format '{{.Names}}' 2>/dev/null | grep -Fxq "$BENCH_ROLE_DB_CONTAINER"; then
-      echo "ERROR: a local container '$BENCH_ROLE_DB_CONTAINER' is running on the SUT host; the seed and diagnostics helpers would query it instead of ${BENCH_ROLE_DB_ADDR}. Remove it first." >&2
+      echo "ERROR: a local container '$BENCH_ROLE_DB_CONTAINER' is running on the runner's host; the seed and diagnostics helpers would query it instead of ${BENCH_ROLE_DB_ADDR}. Remove it first." >&2
       return 1
     fi
   fi
@@ -474,9 +597,7 @@ bench_roles_preflight() {
 # "<role>=<count>" per line.
 bench_roles_modified_checkouts() {
   local role
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
+  for role in $(bench_roles_all); do
     [[ "${BENCH_ROLE_DIRTY[$role]:-}" == "0" ]] || printf '%s=%s\n' "$role" "${BENCH_ROLE_DIRTY[$role]:-unreadable}"
   done
 }
@@ -630,23 +751,25 @@ bench_roles_loadgen_record() {
 
 # Records the route the SUT host uses for queries.
 bench_roles_sut_record() {
-  if [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && command -v ip >/dev/null 2>&1; then
-    BENCH_ROLE_EVIDENCE[sut_route_to_db]="$(ip -o route get "$BENCH_ROLE_DB_ADDR" 2>/dev/null | head -1 | sed 's/[[:space:]]*$//' || true)"
+  if [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]]; then
+    BENCH_ROLE_EVIDENCE[sut_route_to_db]="$(bench_role_ssh "$BENCH_ROLE_SUT_DEST" "ip -o route get $(_bench_role_sq "$BENCH_ROLE_DB_ADDR") 2>/dev/null | head -1" 2>/dev/null | sed 's/[[:space:]]*$//' || true)"
   fi
 }
 
 # --- one env.json per role host ---------------------------------------------
 
 # bench_roles_capture_envs <output_dir> <profile> <tool>
-# <output_dir>/env.json is the SUT capture the caller already wrote; it is
-# copied to roles/sut/env.json, and each role on another host is captured there
-# from its own checkout into roles/<role>/env.json.
+# <output_dir>/env.json is the capture the caller already wrote on the runner's
+# host; it is copied to that role's roles/<role>/env.json, and each role on
+# another host is captured there from its own checkout. <output_dir>/env.json is
+# the SUT capture when this returns.
 bench_roles_capture_envs() {
   local output_dir="$1" profile="$2" tool="$3"
-  local role dest remote_tmp facts_arg remote_cmd
+  local role dest remote_tmp facts_arg remote_cmd here
+  here="$(bench_roles_here)"
 
-  mkdir -p "$output_dir/roles/sut"
-  cp "$output_dir/env.json" "$output_dir/roles/sut/env.json"
+  mkdir -p "$output_dir/roles/$here"
+  cp "$output_dir/env.json" "$output_dir/roles/$here/env.json"
 
   while IFS= read -r role; do
     [[ -n "$role" ]] || continue
@@ -654,16 +777,16 @@ bench_roles_capture_envs() {
     mkdir -p "$output_dir/roles/$role"
     facts_arg=""
     if [[ -n "${BENCH_HOST_FACTS_FILE:-}" ]]; then
-      remote_tmp="$(bench_role_ssh "$dest" "mktemp -d /tmp/bench-role.XXXXXX" | tr -d '[:space:]')"
-      if [[ -z "$remote_tmp" ]]; then
-        echo "ERROR: role '$role': cannot create a temporary directory on $dest" >&2
-        return 1
-      fi
-      BENCH_ROLE_REMOTE_TMP[$role]="$remote_tmp"
+      bench_role_tmp "$role" || return 1
+      remote_tmp="${BENCH_ROLE_REMOTE_TMP[$role]}"
       bench_role_ssh_stdin "$dest" "cat > $(_bench_role_sq "$remote_tmp/$(basename "$BENCH_HOST_FACTS_FILE")")" < "$BENCH_HOST_FACTS_FILE"
       facts_arg="BENCH_HOST_FACTS_FILE=$(_bench_role_sq "$remote_tmp/$(basename "$BENCH_HOST_FACTS_FILE")") "
     fi
     remote_cmd="BENCH_TOPOLOGY=$(_bench_role_sq "${BENCH_TOPOLOGY:-}") ${facts_arg}scripts/capture-env.sh --profile $(_bench_role_sq "$profile") --tool $(_bench_role_sq "$tool") --role $(_bench_role_sq "$role")"
+    if [[ "$role" == "sut" && -n "${ARM_JAVA_HOME:-}" ]]; then
+      # The capture sees the arm's JDK, as it does when the runner is on this host.
+      remote_cmd="JAVA_HOME=$(_bench_role_sq "$ARM_JAVA_HOME") PATH=$(_bench_role_sq "$ARM_JAVA_HOME/bin"):\"\$PATH\" ${remote_cmd}"
+    fi
     if ! bench_role_in_repo "$role" "$remote_cmd" > "$output_dir/roles/$role/env.json"; then
       echo "ERROR: role '$role': capture-env.sh failed on $dest" >&2
       return 1
@@ -673,6 +796,7 @@ bench_roles_capture_envs() {
       return 1
     fi
   done < <(bench_roles_remote)
+  cmp -s "$output_dir/roles/sut/env.json" "$output_dir/env.json" || cp "$output_dir/roles/sut/env.json" "$output_dir/env.json"
   return 0
 }
 
@@ -684,14 +808,38 @@ _bench_role_parse_cpu_line() {
   awk '$1 == "cpu" { print $9 + 0, $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9; exit }'
 }
 
-# POSIX script, run on the host that holds <address>: the aggregate cpu line of
+# "<cpu> <busy ticks> <total ticks>" for the aggregate and every logical CPU, on one line.
+# Busy is everything but idle and iowait.
+_bench_role_parse_cpu_busy() {
+  awk '$1 ~ /^cpu/ { t = 0; for (i = 2; i <= 9; i++) t += $i; printf "%s%s %d %d", s, $1, t - $5 - $6, t; s = " " }'
+}
+
+# {role: {busy_pct, max_cpu_busy_pct, logical_cpus}} over the measurement window.
+_bench_role_host_cpu_json() {
+  local role out="{}"
+  for role in $(bench_roles_all); do
+    out="$(jq -c --arg role "$role" --arg start "${BENCH_ROLE_CPU_SNAP["$role:start"]:-}" --arg end "${BENCH_ROLE_CPU_SNAP["$role:end"]:-}" '
+      def cpus($text): ($text | split(" ") | map(select(. != ""))) as $w
+        | [range(0; ($w | length); 3) as $i | {key: $w[$i], value: [($w[$i + 1] | tonumber), ($w[$i + 2] | tonumber)]}] | from_entries;
+      cpus($start) as $s | cpus($end) as $e
+      | [$e | to_entries[] | select($s[.key] != null and .value[1] > $s[.key][1])
+         | {key, value: ((.value[0] - $s[.key][0]) * 100 / (.value[1] - $s[.key][1]))}] as $busy
+      | . + {($role): {
+          busy_pct: ($busy | map(select(.key == "cpu") | .value) | first),
+          max_cpu_busy_pct: ($busy | map(select(.key != "cpu") | .value) | max),
+          logical_cpus: ($busy | map(select(.key != "cpu")) | length)}}' <<<"$out")"
+  done
+  printf '%s\n' "$out"
+}
+
+# POSIX script, run on the host that holds <address>: the cpu lines of
 # /proc/stat, then "net <epoch_ns> <if> <rx_bytes> <rx_packets> <tx_bytes>
 # <tx_packets>" for the interface that holds the address ("-" when none does).
 _bench_role_snapshot_script() {
   local address="$1"
   printf 'a=%s\n' "$(_bench_role_sq "$address")"
   cat <<'SNAPSHOT_SH'
-head -n 1 /proc/stat
+grep '^cpu' /proc/stat
 i=$(ip -o -4 addr show 2>/dev/null | awk -v a="$a" '{ split($4, p, "/"); if (p[1] == a) { print $2; exit } }')
 d=/sys/class/net/$i/statistics
 if [ -n "$i" ] && [ -r "$d/rx_bytes" ]; then
@@ -716,14 +864,9 @@ _bench_role_address() {
 # interface counters (network_traffic, gate link_share).
 bench_roles_steal_snapshot() {
   local label="$1" role out
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
-    if [[ "$role" == "sut" ]]; then
-      out="$(sh -c "$(_bench_role_snapshot_script "$(_bench_role_address sut)")" 2>/dev/null || true)"
-    else
-      out="$(bench_role_ssh "$(_bench_role_dest "$role")" "$(_bench_role_snapshot_script "$(_bench_role_address "$role")")" 2>/dev/null || true)"
-    fi
+  for role in $(bench_roles_all); do
+    out="$(bench_role_ssh "$(_bench_role_dest "$role")" "$(_bench_role_snapshot_script "$(_bench_role_address "$role")")" 2>/dev/null || true)"
+    BENCH_ROLE_CPU_SNAP["$role:$label"]="$(_bench_role_parse_cpu_busy <<<"$out" || true)"
     BENCH_ROLE_STEAL_SNAP["$role:$label"]="$(_bench_role_parse_cpu_line <<<"$out" || true)"
     BENCH_ROLE_NET_SNAP["$role:$label"]="$(awk '$1 == "net" && NF == 7 { print $2, $3, $4, $5, $6, $7; exit }' <<<"$out" || true)"
   done
@@ -734,9 +877,7 @@ bench_roles_steal_snapshot() {
 # are null when a counter could not be read at both ends of the window.
 _bench_role_network_json() {
   local role out="{}"
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
+  for role in $(bench_roles_all); do
     out="$(jq -c --arg role "$role" --arg start "${BENCH_ROLE_NET_SNAP["$role:start"]:-}" --arg end "${BENCH_ROLE_NET_SNAP["$role:end"]:-}" '
       ($start | split(" ") | map(select(. != ""))) as $s
       | ($end | split(" ") | map(select(. != ""))) as $e
@@ -763,7 +904,7 @@ _bench_role_network_json() {
 # uncertainty. Stored as "<offset_us> <uncertainty_us>".
 bench_roles_measure_clocks() {
   local samples="${1:-5}" role dest i t0 t1 rtt best_rtt best_offset remote s n remote_us
-  BENCH_ROLE_CLOCK[sut]="0 0"
+  BENCH_ROLE_CLOCK[$(bench_roles_here)]="0 0"
   while IFS= read -r role; do
     [[ -n "$role" ]] || continue
     dest="$(_bench_role_dest "$role")"
@@ -790,7 +931,7 @@ bench_roles_measure_clocks() {
   return 0
 }
 
-# --- what the runner itself costs on the SUT host ---------------------------
+# --- what the runner itself costs on its host -------------------------------
 
 # bench_roles_orchestrator_snapshot <label> <root_pid> <excluded_pid>
 # CPU ticks consumed so far by the runner: the shell <root_pid>, every live
@@ -847,9 +988,12 @@ bench_roles_orchestrator_snapshot() {
 
 # --- artefacts --------------------------------------------------------------
 
-# bench_roles_write_orchestrator_cost <output_file> <target_pid>
+# bench_roles_write_orchestrator_cost <output_file> <target_pid> [<sampler cost file>]
+# On the load-generator host the runner's CPU time includes the load driver; what the harness costs
+# the SUT host is then the sampler's own record, copied to .sut_side.
 bench_roles_write_orchestrator_cost() {
-  local out="$1" target_pid="${2:-}"
+  local out="$1" target_pid="${2:-}" sampler_file="${3:-}" sampler='{"status": "not_measured", "reason": "no sampler record was collected from the SUT host"}'
+  if [[ -n "$sampler_file" && -f "$sampler_file" ]]; then sampler="$(cat "$sampler_file")"; fi
   if [[ "$BENCH_ROLE_LOADGEN_REMOTE" != "1" ]]; then
     jq -n '{status: "not_measured", reason: "the load driver is a child of the runner on the SUT host, so the runner CPU time cannot be separated from the driver CPU time"}' > "$out"
     return 0
@@ -868,7 +1012,10 @@ bench_roles_write_orchestrator_cost() {
     --argjson cpus "$(nproc 2>/dev/null || echo 1)" \
     --arg target_pid "$target_pid" \
     --arg host_name "$(uname -n)" \
+    --arg here "$(bench_roles_here)" --argjson sampler "$sampler" \
+    --arg masters_start "${BENCH_ROLE_MASTER_SNAP[start]:-}" --arg masters_end "${BENCH_ROLE_MASTER_SNAP[end]:-}" \
     '
+    def pids($text): $text | split(" ") | map(select(. != "") | split("=") | {key: .[0], value: .[1]}) | from_entries;
     ($e_self - $s_self) as $d_self
     | ($e_reaped - $s_reaped) as $d_reaped
     | ($e_live - $s_live) as $d_live
@@ -878,7 +1025,7 @@ bench_roles_write_orchestrator_cost() {
     | ($ticks / $clk_tck) as $cpu_s
     | {
         status: "measured",
-        host_role: "sut",
+        host_role: $here,
         host_name: $host_name,
         scope: "CPU time of the runner on the SUT host between the two snapshots that bracket the measurement window: the runner shell, its live descendants (resource sampler, OS sidecars, the ssh client that carries the driver output), descendants already reaped, and the SSH control masters. The benchmark target and its children are excluded.",
         not_included: [
@@ -904,15 +1051,24 @@ bench_roles_write_orchestrator_cost() {
         cpu_seconds: $cpu_s,
         mean_cores: (if $wall > 0 then ($cpu_s / $wall) else null end),
         share_of_host_cpu_pct: (if $wall > 0 then ($cpu_s / ($wall * $cpus) * 100) else null end)
-      }' > "$out"
+      }
+    | if $here == "loadgen" then
+        .scope = "CPU time on the load-generator host of the runner, the load driver it waits for and the SSH control masters, between the two snapshots that bracket the measurement window. The driver is in reaped_descendants. host_cpu in role-gates.json is the utilisation of the whole host."
+        | .not_included = ["kernel network and softirq time not charged to one of these processes"]
+        | .sut_side = $sampler
+        | pids($masters_start) as $a | pids($masters_end) as $b
+        | .control_connections = {
+            opened_before_window: ($a | length > 0 and all(.[]; . != "")),
+            same_connection_after_window: ($a == $b and ($a | length > 0)),
+            master_pids: $a
+          }
+      else . end' > "$out"
 }
 
 _bench_role_steal_json() {
   # prints a JSON object {role: {start..., pct}} for the SUT host and every remote role
   local role start end out="{}"
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
+  for role in $(bench_roles_all); do
     start="${BENCH_ROLE_STEAL_SNAP["$role:start"]:-}"
     end="${BENCH_ROLE_STEAL_SNAP["$role:end"]:-}"
     out="$(jq -c --arg role "$role" --arg start "$start" --arg end "$end" --arg host "${BENCH_ROLE_HOSTNAME[$role]:-}" '
@@ -933,9 +1089,7 @@ _bench_role_steal_json() {
 
 _bench_role_clocks_json() {
   local role out="{}" offset uncertainty
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
+  for role in $(bench_roles_all); do
     read -r offset uncertainty <<<"${BENCH_ROLE_CLOCK[$role]:-}"
     out="$(jq -c --arg role "$role" --arg offset "${offset:-}" --arg uncertainty "${uncertainty:-}" --arg host "${BENCH_ROLE_HOSTNAME[$role]:-}" '
       . + {($role): {
@@ -960,9 +1114,7 @@ bench_roles_write_gates() {
   local link_gate=false
   [[ "${BENCH_TOPOLOGY:-}" == "three-host-lan-1g" ]] && link_gate=true
   local commits="{}" role
-  local -a roles=(sut)
-  while IFS= read -r role; do [[ -n "$role" ]] && roles+=("$role"); done < <(bench_roles_remote)
-  for role in "${roles[@]}"; do
+  for role in $(bench_roles_all); do
     commits="$(jq -c --arg role "$role" --arg commit "${BENCH_ROLE_COMMIT[$role]:-}" --arg host "${BENCH_ROLE_HOSTNAME[$role]:-}" \
       --arg dirty "${BENCH_ROLE_DIRTY[$role]:-}" \
       '. + {($role): {host_name: $host, commit_sha: $commit, tracked_files_modified: (if $dirty == "" then null else ($dirty | tonumber) end)}}' <<<"$commits")"
@@ -978,6 +1130,8 @@ bench_roles_write_gates() {
     --argjson link_max "$link_max" \
     --argjson link_rate "$link_rate" \
     --argjson link_gate "$link_gate" \
+    --argjson host_cpu "$(_bench_role_host_cpu_json)" \
+    --arg here "$(bench_roles_here)" \
     --arg timestamp "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
     '
     def status($ok): if $ok then "pass" else "fail" end;
@@ -1005,6 +1159,10 @@ bench_roles_write_gates() {
           max_rate_mbit_per_s: $max_rate,
           max_share_pct: $max_share,
           roles: $network
+        },
+        host_cpu: {
+          basis: "share of CPU ticks that are neither idle nor iowait, between the /proc/stat reads that bracket the measurement window; max_cpu_busy_pct is the busiest logical CPU",
+          roles: $host_cpu
         },
         gates: {
           role_commits_equal: {
@@ -1041,6 +1199,9 @@ bench_roles_write_gates() {
     | (if any(.gates.role_commits_equal.roles[]; .tracked_files_modified != 0) then
          .gates.role_commits_equal.note = "tracked files are modified or unreadable on at least one checkout: equal commits do not prove equal content"
        else . end)
+    | (if $here != "sut" then
+         .gates.clocks_close.roles |= map_values(with_entries(if .key == "offset_vs_sut_ms" then .key = "offset_vs_loadgen_ms" else . end))
+       else . end)
     | .overall = (if ([.gates[].status] | all(. == "pass")) then "pass" else "fail" end)
     ' > "$out"
 
@@ -1069,22 +1230,23 @@ bench_roles_write_topology() {
     --arg lg_script "${BENCH_ROLE_EVIDENCE[loadgen_script]:-}" --arg lg_script_sha "${BENCH_ROLE_EVIDENCE[loadgen_script_sha256]:-}" \
     --arg lg_tool_version "${BENCH_ROLE_EVIDENCE[loadgen_tool_version]:-}" \
     --arg lg_route "${BENCH_ROLE_EVIDENCE[loadgen_route_to_sut]:-}" --arg sut_route "${BENCH_ROLE_EVIDENCE[sut_route_to_db]:-}" \
+    --arg here "$(bench_roles_here)" --arg sut_repo "$BENCH_ROLE_SUT_REPO" \
     --arg tuned_file "$tuned_file" --arg tuned_cpuset "$tuned_cpuset" \
     --arg cpu_affinity "$cpu_affinity" --arg client_affinity "$client_affinity" \
     '
     def nz($v): if $v == "" then null else $v end;
     {
       topology: nz($topology),
-      orchestrator_role: "sut",
+      orchestrator_role: $here,
       roles: {
-        sut: {
-          placement: "local",
+        sut: ({
+          placement: (if $here == "sut" then "local" else "remote" end),
           host_parameter: nz($sut_host),
           address: (if $lg_remote == "1" then $sut_addr else "localhost" end),
           host_name: nz($sut_name),
           commit_sha: nz($sut_commit),
           env_ref: ($output_dir + "/roles/sut/env.json")
-        },
+        } + (if $here == "sut" then {} else {checkout: $sut_repo} end)),
         db: (if $db_remote == "1" then {
           placement: "remote",
           host_parameter: $db_host,
@@ -1108,7 +1270,7 @@ bench_roles_write_topology() {
           env_ref: ($output_dir + "/roles/sut/env.json")
         } end),
         loadgen: (if $lg_remote == "1" then {
-          placement: "remote",
+          placement: (if $here == "loadgen" then "local" else "remote" end),
           host_parameter: $lg_host,
           address: nz($lg_addr),
           host_name: nz($lg_name),
@@ -1137,7 +1299,11 @@ bench_roles_write_topology() {
           direct: true,
           route: nz($sut_route)
         },
-        control: "ssh from the sut host, ClearAllForwardings=yes; carries commands and the driver stdout only"
+        control: (if $here == "sut" then
+            "ssh from the sut host, ClearAllForwardings=yes; carries commands and the driver stdout only"
+          else
+            "ssh from the loadgen host, ClearAllForwardings=yes, opened before warm-up and held; idle during the measurement window"
+          end)
       },
       tuned_pg_baseline_differences: (if $db_remote == "1" then [
         {

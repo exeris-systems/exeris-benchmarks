@@ -135,17 +135,24 @@ for es in sorted(glob.glob(os.path.join(campaign, "*", "*", "run*", "*", "explor
             unrecorded_steps.remove(rel)
 
 topologies = set()
+orchestrators = set()      # role host the runner was on, exploratory campaigns only
 jar_hashes = {}            # target_id -> {sha256}
 if marker.get("topology"):
     topologies.add(marker["topology"])
+if marker.get("orchestrator_role"):
+    orchestrators.add(marker["orchestrator_role"])
 for rel, document in exploratory_steps:
     if document.get("topology"):
         topologies.add(document["topology"])
+    if document.get("orchestrator_role"):
+        orchestrators.add(document["orchestrator_role"])
 for leaf in sorted(glob.glob(os.path.join(campaign, "*", "*", "run*", "*", "target-*", "result.json"))):
     result = load_optional(leaf) or {}
-    topology = (result.get("role_topology") or {}).get("topology")
-    if topology:
-        topologies.add(topology)
+    placement = result.get("role_topology") or {}
+    if placement.get("topology"):
+        topologies.add(placement["topology"])
+    if placement.get("orchestrator_role"):
+        orchestrators.add(placement["orchestrator_role"])
     arm = (result.get("target") or {}).get("arm") or {}
     if arm.get("target_id") and arm.get("staged_jar_sha256"):
         jar_hashes.setdefault(arm["target_id"], set()).add(arm["staged_jar_sha256"])
@@ -153,6 +160,9 @@ for leaf in sorted(glob.glob(os.path.join(campaign, "*", "*", "run*", "*", "targ
 refusals = []
 if len(topologies) > 1:
     refusals.append("this trial set spans more than one topology: " + ", ".join(sorted(topologies)))
+if len(orchestrators) > 1:
+    refusals.append("this trial set has runs with the orchestrator on different hosts ("
+                    + ", ".join(sorted(orchestrators)) + "); on the SUT host it is part of the measured load")
 exploratory_campaign = marker.get("execution_path") == "exploratory-role-hosts"
 comparative_steps = []
 for step in sorted(glob.glob(os.path.join(campaign, "*", "*", "run*", "*"))):
@@ -270,10 +280,14 @@ def print_legs(rows, withhold=None, after_leg=None):
                 print(f"    {lbl} spread     : min {min(vals):,.0f}  max {max(vals):,.0f}  CV {cv:.2f}%")
 
         for metric, label, unit, better in (("cpu_us_per_req", "CPU/req", "us", "lower"),
+                                            ("user_us_per_req", "  user", "us", "lower"),
+                                            ("system_us_per_req", "  system", "us", "lower"),
                                             ("rss_mb", "RSS", "MB", "lower")):
             va = [x[ta][metric] for x in samples if ta in x and x[ta].get(metric) is not None]
             vb = [x[tb][metric] for x in samples if tb in x and x[tb].get(metric) is not None]
             if not va or not vb:
+                if label.startswith(" "):
+                    continue
                 print(f"    {label:<13}: not captured in these leaves")
                 continue
             ma, mb = st.mean(va), st.mean(vb)
@@ -302,6 +316,20 @@ def print_legs(rows, withhold=None, after_leg=None):
     if not printed_any:
         print("no eligible steps found yet")
 
+# User and system CPU time of the target per request, from the /proc/<pid>/stat ticks of
+# resource-samples.csv. System time holds the network stack; user time the application and the kernel jar.
+def cpu_split(trial, requests):
+    try:
+        with open(os.path.join(trial, "resource-samples.csv"), encoding="utf-8") as handle:
+            rows = [line.strip().split(",") for line in handle if line[:1].isdigit()]
+        clk_tck = 100
+        user, system = (int(rows[-1][i]) - int(rows[0][i]) for i in (1, 2))
+    except (OSError, ValueError, IndexError):
+        return None, None
+    if not requests or len(rows) < 2 or user < 0 or system < 0:
+        return None, None
+    return tuple(ticks / clk_tck / requests * 1e6 for ticks in (user, system))
+
 # --- one exploratory trial, read from its own files -----------------------------------------------
 def read_trial(trial, result, fallback_target, order):
     metrics = result.get("metrics", {})
@@ -309,18 +337,24 @@ def read_trial(trial, result, fallback_target, order):
     gates = load_optional(os.path.join(trial, "role-gates.json")) or {}
     cost = load_optional(os.path.join(trial, "orchestrator-cost.json")) or {}
     virtio = load_optional(os.path.join(trial, "host-virtio-cpu.json")) or {}
+    loadgen = ((gates.get("host_cpu") or {}).get("roles") or {}).get("loadgen") or {}
     cpu, requests = resources.get("cpu_time_seconds"), metrics.get("total_requests")
     rss = resources.get("rss_kb_avg")
+    user_us, system_us = cpu_split(trial, requests)
     cpu_us_per_req = cpu / requests * 1e6 if cpu and requests else None
     rss_mb = rss / 1024.0 if rss else None
     target_id = ((result.get("target") or {}).get("arm") or {}).get("target_id") or fallback_target
     entry = {"rps": metrics.get("throughput_rps"), "p50_us": metrics.get("latency_p50_us"),
              "p99_us": metrics.get("latency_p99_us"), "err_pct": metrics.get("error_rate_pct"),
-             "cpu_us_per_req": cpu_us_per_req, "rss_mb": rss_mb}
+             "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
+             "rss_mb": rss_mb}
     sample = {"order": order, "rps": entry["rps"], "p50_us": entry["p50_us"],
-              "cpu_us_per_req": cpu_us_per_req, "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
+              "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
+              "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
               "steal_pct": (gates.get("gates", {}).get("guest_steal") or {}).get("max_steal_pct"),
-              "runner_share_pct": cost.get("share_of_host_cpu_pct"),
+              "harness_share_pct": (cost.get("sut_side") or {} if cost.get("host_role") == "loadgen" else cost)
+              .get("share_of_host_cpu_pct"),
+              "loadgen_busy_pct": loadgen.get("busy_pct"), "loadgen_max_cpu_pct": loadgen.get("max_cpu_busy_pct"),
               "vhost_us_per_req": ((virtio.get("host_side") or {}).get("sut") or {}).get("vhost_cpu_us_per_request")
               if virtio.get("status") == "measured" else None}
     return target_id, entry, sample
@@ -380,6 +414,10 @@ def print_exploratory():
     print("within-profile leg deltas, exploratory campaign, not a published claim")
     print(f"hardware profile: {campaign_profile or 'not recorded in this campaign'}")
     print(f"topology        : {next(iter(topologies), 'not recorded')}")
+    orchestrator = next(iter(orchestrators), "not recorded")
+    print(f"orchestrator    : {orchestrator}" + (
+        " (OLD LAYOUT: the runner shared the target's CPUs; not merged with runs made from the loadgen host)"
+        if orchestrator == "sut" else ""))
 
     print("RSS             : no heap size is set on these arms, so RSS records what the collector "
           "committed; not a footprint figure")
@@ -479,7 +517,9 @@ def print_exploratory():
         for target_id, label in ((ta, "A"), (tb, "B")):
             samples = cost_of.get((contract, leg_dir), {}).get(target_id, [])
             print(f"    {label} max steal %  : {highest(samples, 'steal_pct', 3)}")
-            print(f"    {label} max runner share_of_host_cpu_pct : {highest(samples, 'runner_share_pct', 3)}")
+            print(f"    {label} max harness share of SUT CPU %   : {highest(samples, 'harness_share_pct', 3)}")
+            print(f"    {label} max loadgen CPU %, busiest CPU % : {highest(samples, 'loadgen_busy_pct', 1)}, "
+                  f"{highest(samples, 'loadgen_max_cpu_pct', 1)}")
             print(f"    {label} host vhost CPU/req us, SUT guest : {level(samples, 'vhost_us_per_req', 1)}")
 
     def withhold(contract, leg_dir, ta, tb, samples):
@@ -512,11 +552,15 @@ def print_exploratory():
                 print(f"    {order:<5} rps     : {level(half, 'rps', 0)}")
                 print(f"    {order:<5} p50 us  : {level(half, 'p50_us', 0)}")
             print(f"    CPU/req us    : {level(samples, 'cpu_us_per_req', 1)}")
+            print(f"      user        : {level(samples, 'user_us_per_req', 1)}")
+            print(f"      system      : {level(samples, 'system_us_per_req', 1)}")
             print(f"    host vhost us : {level(samples, 'vhost_us_per_req', 1)}  (per request, SUT guest)")
             print(f"    RSS MB        : {level(samples, 'rss_mb', 1)}")
             print(f"    error rate %  : {level(samples, 'error_rate_pct', 4)}")
             print(f"    max steal %   : {highest(samples, 'steal_pct', 3)}")
-            print(f"    max runner share_of_host_cpu_pct : {highest(samples, 'runner_share_pct', 3)}")
+            print(f"    max harness share of SUT CPU % : {highest(samples, 'harness_share_pct', 3)}")
+            print(f"    max loadgen CPU %, busiest CPU % : {highest(samples, 'loadgen_busy_pct', 1)}, "
+                  f"{highest(samples, 'loadgen_max_cpu_pct', 1)}")
 
     print_errors_per_arm()
 

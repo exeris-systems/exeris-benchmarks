@@ -59,8 +59,9 @@
 #     --roles-file <file>       the three role hosts (or BENCH_ROLES_FILE); required.
 #                               BENCH_HOST_FACTS_FILE is required too.
 #     --single-arm <arm>        measure one arm instead of legs (endurance run, three-host-lan-1g)
-#     --copy-off wait|none      wait for the copy-off acknowledgement after every leg (default wait);
-#                               none with debug contracts only
+#     --copy-off wait|none      none (default): results stay on the runner's host and are pulled at any
+#                               time; free disk is the limit. wait: stop when a leg is not
+#                               acknowledged in time
 #   Under such a profile --warmup-seconds and --measurement-seconds are refused, the boot
 #   verification covers the selected arms only, legs are limited to JDK 25 arms without preview, and
 #   BENCH_TOPOLOGY defaults to single-host-vm-bridge (three-host-lan-1g: --single-arm and light only).
@@ -109,7 +110,7 @@ BOOT_VERIFY_SCOPE="all"
 BOOT_VERIFY_SCOPE_EXPLICIT=""
 ROLES_FILE=""
 SINGLE_ARM=""
-COPY_OFF="wait"
+COPY_OFF="none"
 declare -a LAB_ONLY_FLAGS=()
 DEFAULT_HARDWARE_PROFILE="perf-box-amd64"
 HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-${HARDWARE_PROFILE:-$DEFAULT_HARDWARE_PROFILE}}"

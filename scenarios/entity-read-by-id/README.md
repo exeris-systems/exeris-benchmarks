@@ -98,7 +98,7 @@ starts, pins and samples the target as local operations.
 
 | Role | Parameter | Default | On another host |
 |---|---|---|---|
-| sut | `--sut-host` / `BENCH_SUT_HOST` | this host | never — the value is this host's address as the load generator reaches it |
+| sut | `--sut-host` / `BENCH_SUT_HOST` | this host | only with `BENCH_ORCHESTRATOR_ROLE=loadgen`; the value is the target's address as the load generator reaches it |
 | db | `--db-host` / `BENCH_DB_HOST` | this host | PostgreSQL from the same compose file, image and init SQL, started over SSH in that host's checkout; or, with `BENCH_DB_RUNTIME=native`, the distribution package prepared by `runtime/db/native/provision.sh` with the same settings and init SQL |
 | loadgen | `--loadgen-host` / `BENCH_LOADGEN_HOST` | this host | `wrk` started over SSH in that host's checkout; `wrk.lua` and `WRK_REQUEST_PATH` are taken there |
 
@@ -107,8 +107,14 @@ template `runtime/env/role-hosts.example.env`). A value may be an SSH alias; it 
 resolved once to the address used in the target URL and the JDBC URL. With no role
 parameter set, the run is the single-host run described above, unchanged.
 
+The runner is started on the SUT host, or on the load-generator host with
+`BENCH_ORCHESTRATOR_ROLE=loadgen` (all three hosts named, `--target-arm` only). Then only the target and
+a resource sampler that writes a local file run on the SUT host during the measurement window, and the
+SSH connections opened before warm-up stay idle. `role_topology.orchestrator_role` records the placement;
+results of the two placements are not merged.
+
 ```bash
-# on the SUT host; lab debug contracts (5 s warmup, 15 s measurement, 4 threads, 128 connections)
+# on the SUT host (default placement); lab debug contracts (5 s warmup, 15 s measurement, 4 threads, 128 connections)
 export BENCH_TOPOLOGY=single-host-vm-bridge
 export BENCH_HOST_FACTS_FILE=/path/to/host-facts.json
 
@@ -194,8 +200,8 @@ Trial-directory additions:
 |---|---|
 | `roles/sut/env.json`, `roles/db/env.json`, `roles/loadgen/env.json` | One `capture-env.sh` capture per role host (`env.json` at the top level is the SUT capture) |
 | `role-topology.json` | Placement, resolved addresses, commits, request/query path, differences from the tuned-PG baseline |
-| `role-gates.json` | The gates with their inputs and thresholds, and the per-host interface rates (`network_traffic`) |
-| `orchestrator-cost.json` | CPU time of the runner on the SUT host over the measurement window |
+| `role-gates.json` | The gates with their inputs and thresholds, the per-host interface rates (`network_traffic`) and CPU utilisation (`host_cpu`) |
+| `orchestrator-cost.json` | CPU time of the runner on its host over the measurement window; `sut_side` holds the sampler's own CPU time when the runner is on the load-generator host |
 | `driver-wrk.log` | The driver's raw stdout, as returned by the load-generator host |
 
 Gates, recorded per trial:
@@ -223,8 +229,9 @@ write, timeout).
 A failed `guest_steal`, `clocks_close` or `link_share` gate keeps the artefacts, lowers the result's
 `claim_scope` to `descriptive_only`, and makes the script exit 1.
 
-`orchestrator-cost.json` exists because the runner shares the target's CPUs: read
-`share_of_host_cpu_pct` before reading a throughput figure from this path. It is
+`orchestrator-cost.json` exists because a runner on the SUT host shares the target's CPUs: read
+`share_of_host_cpu_pct` before reading a throughput figure from this path (`sut_side.share_of_host_cpu_pct`
+with the runner on the load-generator host). It is
 measured only with the load generator on another host; otherwise its `status` is
 `not_measured`, because the driver is a child of the runner.
 

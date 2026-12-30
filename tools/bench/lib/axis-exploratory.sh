@@ -23,7 +23,7 @@
 #       a debug-contract or single-arm step fails only when it cannot be used.
 #
 # Stop rules, checked before every trial, after every trial and after a failure:
-#   guest_unreachable          SSH probe to db or loadgen fails 3 times
+#   guest_unreachable          SSH probe to another role host fails 3 times
 #                              BENCH_STOP_PROBE_INTERVAL_SECONDS apart        [10]
 #   guest_rebooted             boot_id differs from the start
 #   guest_address_changed      resolved address, host name or machine-id differs,
@@ -31,7 +31,7 @@
 #   guest_steal                that gate failed in the trial's role-gates.json
 #   free_disk_below_threshold  free MB of / or the checkout on a role host under
 #                              BENCH_MIN_FREE_DISK_MB                        [3072]
-#   copy_off_timeout           a leg was not acknowledged within
+#   copy_off_timeout           with --copy-off wait, a leg was not acknowledged within
 #                              BENCH_COPY_OFF_TIMEOUT_SECONDS                [1800]
 
 # Sourced at file scope: these libraries declare global arrays.
@@ -98,8 +98,8 @@ PROBE_SH
 # stand in for the host.
 axis_lab_probe() {
   local role="$1"
-  if [[ "$role" == "sut" ]]; then
-    sh -c "$(axis_lab_probe_script "$BENCH_ROLE_SUT_ADDR" "$REPO_ROOT")"
+  if [[ -z "$(_bench_role_dest "$role")" ]]; then
+    sh -c "$(axis_lab_probe_script "$(_bench_role_address "$role")" "$REPO_ROOT")"
     return $?
   fi
   _bench_role_user_ssh_opts
@@ -148,7 +148,8 @@ axis_lab_record_start() {
              free_disk_mb: ($free | tonumber? // null)}}' <<<"$json")"
   done
   jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg topology "$BENCH_TOPOLOGY" --argjson roles "$json" \
-    '{recorded_at: $at, topology: $topology, roles: $roles}' > "${OUTPUT_DIR}/campaign-roles.json"
+    --arg orchestrator "$BENCH_ORCHESTRATOR_ROLE" \
+    '{recorded_at: $at, topology: $topology, orchestrator_role: $orchestrator, roles: $roles}' > "${OUTPUT_DIR}/campaign-roles.json"
 }
 
 # axis_lab_check_thread_layout <earliest epoch>
@@ -259,7 +260,7 @@ axis_lab_check_stop() {
   interval="${BENCH_STOP_PROBE_INTERVAL_SECONDS:-10}"
 
   # Reachability first: an unreadable counter on a dead guest is not steal.
-  for role in db loadgen; do
+  for role in $(bench_roles_remote); do
     ok=0
     for attempt in 1 2 3; do
       if AXIS_LAB_PROBE[$role]="$(axis_lab_probe "$role")"; then ok=1; break; fi
@@ -272,8 +273,9 @@ axis_lab_check_stop() {
       return 1
     fi
   done
-  if ! AXIS_LAB_PROBE[sut]="$(axis_lab_probe sut)"; then
-    axis_lab_set_stop guest_unreachable sut "the local probe of the SUT host failed" "probe failed" "" "$step" "$trial_dir"
+  role="$(bench_roles_here)"
+  if ! AXIS_LAB_PROBE[$role]="$(axis_lab_probe "$role")"; then
+    axis_lab_set_stop guest_unreachable "$role" "the local probe of the runner's host failed" "probe failed" "" "$step" "$trial_dir"
     return 1
   fi
 
@@ -364,7 +366,7 @@ NAMED_ROLE_GATES = {
 GATE_LIMITS = {"guest_steal": ("threshold_pct", 0.5), "clocks_close": ("threshold_ms", 50)}
 # Closed-loop percentiles above this share of the SUT guest's vCPUs are queue depth.
 CLOSED_LOOP_UTIL_LIMIT = 0.90
-commits, cores = {}, {}
+commits, cores, loadgen_cpu = {}, {}, {}
 failures = {name: [] for name in GATES}        # gate -> [(code, reason)]
 evaluated = {name: set() for name in GATES}    # gate -> sides it was evaluated on
 
@@ -473,6 +475,7 @@ for spec in sys.argv[12:]:
     if overall != "pass":
         failed = sorted(n for n, g in (gates or {}).get("gates", {}).items() if g.get("status") != "pass")
         reasons.append(f"{side}: role gates {overall or 'missing'}" + (" (" + ", ".join(failed) + ")" if failed else ""))
+    loadgen_cpu[side] = (((gates or {}).get("host_cpu") or {}).get("roles") or {}).get("loadgen")
     check_role_gates(side, gates)
     if not result:
         reasons.append(f"{side}: no result.json")
@@ -562,6 +565,7 @@ document = {
     "comparison_policy": "within_profile_kernel_axis_legs_only" if mode == "leg" else "forbidden",
     "hardware_profile": profile,
     "topology": topology,
+    "orchestrator_role": os.environ["BENCH_ORCHESTRATOR_ROLE"],
     "contract_key": key,
     "contract_id": contract_id,
     "leg": leg or None,
@@ -641,6 +645,9 @@ if mode == "leg":
             "cores_used_target_a": str(used[0][0]),
             "cores_used_target_b": str(used[1][0]),
             "pinned_cpus": str(used[0][1]),
+            # Beside the saturation verdict: a busy load generator limits the rate as well.
+            "loadgen_cpu_target_a": loadgen_cpu.get("target-a"),
+            "loadgen_cpu_target_b": loadgen_cpu.get("target-b"),
             "note": "Closed-loop percentiles at saturation are queue-depth/throughput, not service time. Throughput and resource metrics are unaffected. pinned_cpus is the SUT guest's vCPU count.",
         }
     write("claim-status.json", claim)
@@ -736,6 +743,15 @@ axis_lab_set_aside() {
   esac
 }
 
+axis_lab_stop_arms() {
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    bench_roles_check_connections || true
+    bench_role_sut_agent stop-all-arms >/dev/null 2>&1 || true
+  else
+    stop_all_arms
+  fi
+}
+
 # --- the campaign ---------------------------------------------------------------
 
 axis_lab_main() {
@@ -776,7 +792,6 @@ axis_lab_main() {
   if [[ "$topology" == "$AXIS_LAB_LAN_TOPOLOGY" && -z "$SINGLE_ARM" ]]; then
     axis_lab_refuse "topology ${topology} runs with --single-arm <arm> only; legs are refused"
   fi
-  [[ "$COPY_OFF" != "none" || "$debug_only" == "1" ]] || axis_lab_refuse "--copy-off none is allowed with debug contracts only"
   [[ "$SKIP_BOOT_VERIFY" != "1" || "$debug_only" == "1" ]] || axis_lab_refuse "--skip-boot-verify is allowed with debug contracts only"
 
   for key in "${CONTRACT_KEYS[@]}"; do
@@ -811,20 +826,13 @@ axis_lab_main() {
     verify=("${selected[@]}")
   fi
 
-  # Arms of the run: env file and staged jar present.
+  # Arms of the run; their env file and staged jar are looked for on the SUT host below.
   local -a arms=()
   if [[ -n "$SINGLE_ARM" ]]; then
     arms=("$SINGLE_ARM")
   else
     for leg in "${selected[@]}"; do arms+=("${leg%%->*}" "${leg##*->}"); done
   fi
-  for arm in "${arms[@]}"; do
-    local target jar
-    target="$(arm_field "$arm" target_id)"
-    jar="$(arm_field "$arm" staged_jar)"
-    [[ -f "runtime/drivers/env/${target}.env" ]] || axis_lab_refuse "missing env file runtime/drivers/env/${target}.env"
-    [[ -f "$jar" ]] || axis_lab_refuse "missing staged jar ${jar}"
-  done
 
   # An existing step directory is never written into.
   for key in "${CONTRACT_KEYS[@]}"; do
@@ -853,20 +861,31 @@ axis_lab_main() {
   fi
   # A resume renames and rewrites campaign-level files that the manifests list,
   # so a manifest still to be copied off could never be verified afterwards.
-  if [[ "$COPY_OFF" == "wait" ]]; then
-    local pending
-    pending="$(axis_lab_unacknowledged_manifests)"
-    [[ -z "$pending" ]] \
-      || axis_lab_refuse "${OUTPUT_DIR} holds manifests not yet copied off (${pending}): run scripts/pull-axis-campaign.sh until it ends, then resume, or use a new --output-dir"
-  fi
+  local pending
+  pending="$(axis_lab_unacknowledged_manifests)"
+  [[ -z "$pending" ]] \
+    || axis_lab_refuse "${OUTPUT_DIR} holds manifests not yet copied off (${pending}): run scripts/pull-axis-campaign.sh until it ends, then resume, or use a new --output-dir"
 
   # --- role hosts --------------------------------------------------------------
   export BENCH_ROLES_FILE="$ROLES_FILE"
   bench_roles_configure "$REPO_ROOT" || exit 2
+  export BENCH_ORCHESTRATOR_ROLE
+  if [[ -f "$PROFILE_MARKER" ]]; then
+    local marked_orchestrator
+    marked_orchestrator="$(jq -r '.orchestrator_role // "sut"' "$PROFILE_MARKER" | tr -d '\r')"
+    [[ "$marked_orchestrator" == "$BENCH_ORCHESTRATOR_ROLE" ]] \
+      || axis_lab_refuse "${OUTPUT_DIR} holds a campaign with the orchestrator on the ${marked_orchestrator} host; refusing to add trials with it on the ${BENCH_ORCHESTRATOR_ROLE} host"
+  fi
   [[ "$BENCH_ROLE_DB_REMOTE" == "1" && "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]] \
     || axis_lab_refuse "the roles file must name all three role hosts (BENCH_SUT_HOST, BENCH_DB_HOST, BENCH_LOADGEN_HOST)"
   trap 'bench_roles_cleanup' EXIT
   bench_roles_preflight "$REPO_ROOT" "" || exit 1
+  for arm in "${arms[@]}"; do
+    local file
+    for file in "runtime/drivers/env/$(arm_field "$arm" target_id).env" "$(arm_field "$arm" staged_jar)"; do
+      bench_role_in_repo sut "test -f $(_bench_role_sq "$file")" || axis_lab_refuse "missing on the SUT host: ${file}"
+    done
+  done
   if [[ "$debug_only" != "1" ]]; then
     local role
     for role in sut db loadgen; do
@@ -876,28 +895,29 @@ axis_lab_main() {
   fi
 
   mkdir -p "$OUTPUT_DIR"
-  trap 'stop_all_arms; bench_roles_cleanup' EXIT
+  trap 'axis_lab_stop_arms; bench_roles_cleanup' EXIT
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   local name
   for name in campaign-stop.json campaign-end.json campaign-roles.json host-thread-layout.txt boot-verify boot-verify.log; do
     axis_lab_set_aside "$name" "$stamp"
   done
 
-  python3 - "$PROFILE_MARKER" "$HARDWARE_PROFILE" "$MANIFEST" "$topology" <<'MARKER_PY'
+  python3 - "$PROFILE_MARKER" "$HARDWARE_PROFILE" "$MANIFEST" "$topology" "$BENCH_ORCHESTRATOR_ROLE" <<'MARKER_PY'
 import json, sys
-marker, profile, manifest, topology = sys.argv[1:5]
+marker, profile, manifest, topology, orchestrator = sys.argv[1:6]
 json.dump({
     "hardware_profile": profile,
     "axis_id": json.load(open(manifest))["axis_id"],
     "topology": topology,
+    "orchestrator_role": orchestrator,
     "execution_class": "exploratory",
     "execution_path": "exploratory-role-hosts",
-    "note": "One campaign directory holds trials of one hardware profile and one topology. "
+    "note": "One campaign directory holds trials of one hardware profile, one topology and one orchestrator placement. "
             "Within-profile leg deltas from comparison_eligible steps only; not a published claim.",
 }, open(marker, "w"), indent=2)
 MARKER_PY
 
-  log "exploratory campaign: topology ${topology}, contracts ${CONTRACT_SET}, repeats ${REPEATS}"
+  log "exploratory campaign: topology ${topology}, orchestrator on the ${BENCH_ORCHESTRATOR_ROLE} host, contracts ${CONTRACT_SET}, repeats ${REPEATS}"
   if [[ -n "$SINGLE_ARM" ]]; then log "single arm: ${SINGLE_ARM}"; else log "legs: ${selected[*]}"; fi
 
   axis_lab_record_start

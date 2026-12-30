@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pull a running kernel-version axis campaign off the system-under-test guest, on the operator's
+# Pull a running kernel-version axis campaign off the guest it runs on, on the operator's
 # machine (Git Bash is enough: ssh, tar, sha256sum; no rsync, no jq).
 #
 # The campaign writes copy-off/<name>.sha256 after every leg, after a stop and at the end, and waits

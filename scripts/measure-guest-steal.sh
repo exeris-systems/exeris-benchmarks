@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # measure-guest-steal.sh — steal on each role guest under CPU load, packet load and both.
 #
-# Run on the SUT host with no campaign running; needs iperf3 on every role host.
+# Run on the host the campaign runs on, with no campaign running; needs iperf3 on every role host.
 #   scripts/measure-guest-steal.sh --roles-file <file> [--seconds 7]
 #
 # The packets are 100-byte UDP, 4 streams of 60 Mbit/s, sent to the measured guest from another one.
@@ -23,9 +23,7 @@ done
 bench_roles_configure "$PWD" || exit 2
 [[ "$BENCH_ROLE_DB_REMOTE$BENCH_ROLE_LOADGEN_REMOTE" == 11 ]] || { echo "ERROR: the roles file must name three hosts" >&2; exit 2; }
 
-on() { # on <role> <command>
-  if [[ "$1" == sut ]]; then bash -c "$2"; else bench_role_ssh "$(_bench_role_dest "$1")" "$2"; fi
-}
+on() { bench_role_ssh "$(_bench_role_dest "$1")" "$2"; } # on <role> <command>
 address() { _bench_role_address "$1"; }
 
 # Prints: steal% softirq% idle%

@@ -116,6 +116,8 @@ trial() {  # <server> <number>
     export EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_ADDRESS}:5432/benchmark_db?preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false"
     export EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark EXERIS_DB_POOL_MIN_SIZE=16 EXERIS_DB_POOL_MAX_SIZE=256
     export SERVER_CPU_AFFINITY="$SUT"
+    # Exeris listens on localhost unless told otherwise.
+    [[ -z "$DRIVER_HOST" ]] || export EXERIS_HTTP_BIND_HOST="$TARGET_ADDRESS"
     # The start command redirects the server's own output; the pid file is the script's.
     source "${ENV_FILE[$server]}"
     EXTERNAL_PID_FILE="$pid_file"; rm -f "$pid_file"

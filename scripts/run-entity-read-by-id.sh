@@ -2310,10 +2310,6 @@ if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
   bench_role_pull sut "$SUT_TRIAL_DIR" "$OUTPUT_DIR" \
     || { echo "ERROR: the sampler's files could not be collected from the SUT host" >&2; exit 1; }
   rm -f "$OUTPUT_DIR/.sampler-start" "$OUTPUT_DIR/.target-pid"
-  if [[ "$SYSCALL_WINDOW_SECONDS" != "0" ]]; then
-    echo "[step 7.6/9] Counting system calls for ${SYSCALL_WINDOW_SECONDS} s under a separate load"
-    count_syscalls_after_measurement || echo "WARN: system calls were not counted, see $OUTPUT_DIR/syscalls-per-request.json" >&2
-  fi
 elif command -v bench_summarize_resource_samples >/dev/null 2>&1 && [[ -f "$RESOURCE_SAMPLES_CSV" ]]; then
   echo "[step 7.5/9] Summarizing target resource usage -> $RESOURCE_METRICS_JSON"
   bench_summarize_resource_samples "$RESOURCE_SAMPLES_CSV" "$RESOURCE_METRICS_JSON" || true
@@ -2368,6 +2364,12 @@ if [[ -f "$PG_STAT_STATEMENTS_WRAPPER_SCRIPT" ]]; then
   PG_STAT_STATEMENTS_POST_FILE="$BENCH_SCENARIO_DIAGNOSTICS_DIR/pg_stat_statements-post-measurement.json"
   echo "[step 7.5/9] Capturing pg_stat_statements post-measurement snapshot..."
   pg_stat_statements_snapshot "$PG_STAT_STATEMENTS_POST_FILE" "measurement" || true
+fi
+
+# Last of all while the target is alive: this load must not reach anything recorded for the measurement.
+if [[ "$SYSCALL_WINDOW_SECONDS" != "0" ]]; then
+  echo "[step 7.6/9] Counting system calls for ${SYSCALL_WINDOW_SECONDS} s under a separate load"
+  count_syscalls_after_measurement || echo "WARN: system calls were not counted, see $OUTPUT_DIR/syscalls-per-request.json" >&2
 fi
 
 if [[ "$DRIVER" == "wrk2" ]]; then

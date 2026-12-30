@@ -51,6 +51,10 @@ for end in start:0:1000000 end:1:3000000; do IFS=: read -r name late at <<<"$end
       echo "ESTAB 0 0 10.0.0.1:80 10.0.0.2:$c cubic bytes_received:$((71 * (c + 10 + late * (c < 5 ? 12 : 13))))"; done; } > "$T/s/http-$name.ss"; done
 python3 tools/bench/lib/transport-cost.py syscalls "$T/s" 60
 jq -e '.total == 10 and .by_name == {futex: 3, other: 7} and .window_seconds == 2 and .requests_per_second == 50 and .request_bytes == 71' "$T/s/syscalls-per-request.json" >/dev/null || fail "system calls"
-order="$(grep -nE 'sampler-stop "\$SUT_TRIAL_DIR" \|\| true$|^    count_syscalls_after_measurement' scripts/run-entity-read-by-id.sh | tail -2 | sed "s/.*sampler-stop.*/stop/;s/.*count_.*/count/" | xargs)"
-[[ "$order" == "stop count" ]] || fail "system calls are not counted after the sampler has stopped: $order"
+line() { grep -nE "$1" scripts/run-entity-read-by-id.sh | tail -1 | cut -d: -f1; }
+count="$(line '^  count_syscalls_after_measurement')"
+for before in 'sampler-stop "\$SUT_TRIAL_DIR" \|\| true$' 'bench_role_pull sut "\$SUT_TRIAL_DIR"' 'pg_stat_statements_snapshot "\$PG_STAT_STATEMENTS_POST_FILE"'; do
+  at="$(line "$before")"
+  [[ -n "$at" && -n "$count" && "$at" -lt "$count" ]] || fail "system calls are not counted after: $before"
+done
 echo "PASS: thread counters"

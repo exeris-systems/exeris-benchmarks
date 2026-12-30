@@ -28,6 +28,8 @@ fi
 
 # shellcheck source=/dev/null
 source "$READINESS_LIB"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/wrk-output.sh"
 
 JFR_LIB="${REPO_ROOT}/tools/bench/lib/jfr.sh"
 # shellcheck source=/dev/null
@@ -1757,7 +1759,7 @@ if [[ "$DRIVER" == "wrk2" ]]; then
   if [[ -f "$WRK2_RAW_FILE" ]]; then
     TOTAL_REQUESTS=$(awk '/requests in/ {gsub(/,/,"",$1); print $1; exit}' "$WRK2_RAW_FILE")
     _n2=$(awk '/Non-2xx or 3xx responses:/ {print $5; exit}' "$WRK2_RAW_FILE"); [[ -n "$_n2" ]] && NON2XX_ERRORS=$_n2
-    _se=$(awk -F'[:, ]+' '/Socket errors:/ {print ($4 + $6 + $8 + $10); exit}' "$WRK2_RAW_FILE"); [[ -n "$_se" ]] && SOCKET_ERRORS=$_se
+    _se=$(bench_wrk_socket_errors < "$WRK2_RAW_FILE"); [[ -n "$_se" ]] && SOCKET_ERRORS=$_se
   fi
   TOTAL_ERRORS=$((NON2XX_ERRORS + SOCKET_ERRORS))
   echo "[step 7/9] wrk2 latency: $WRK2_LATENCY_JSON (p50=${LATENCY_P50_US:-na}us p99=${LATENCY_P99_US:-na}us p99.9=${LATENCY_P999_US:-na}us; CO-free sub-saturation — check load_fraction/at_saturation in the JSON)"
@@ -1820,7 +1822,7 @@ else
   LATENCY_P999_US=""   # wrk --latency reports 50/75/90/99 only; p99.9 needs wrk2 (run-wrk2.sh)
   TOTAL_REQUESTS=$(awk '/requests in/ {gsub(/,/, "", $1); print $1; exit}' <<<"$LOAD_OUT")
   NON2XX_ERRORS=$(awk '/Non-2xx or 3xx responses:/ {print $5; exit}' <<<"$LOAD_OUT")
-  SOCKET_ERRORS=$(awk -F'[:, ]+' '/Socket errors:/ {print ($4 + $6 + $8 + $10); exit}' <<<"$LOAD_OUT")
+  SOCKET_ERRORS=$(bench_wrk_socket_errors <<<"$LOAD_OUT")
 
   if [[ -z "$NON2XX_ERRORS" ]]; then
     NON2XX_ERRORS=0

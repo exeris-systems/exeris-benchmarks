@@ -27,11 +27,23 @@ for result_file in "$CAMPAIGN_DIR"/repeat-*/result.json; do
     continue
   fi
 
-  jq -c '{
+  # erratum.json beside a result corrects its error count (schemas/run-erratum.schema.json).
+  erratum='null'
+  if [[ -f "${result_file%/*}/erratum.json" ]]; then
+    if ! erratum="$(jq -ce . "${result_file%/*}/erratum.json")"; then
+      echo "ERROR: unreadable erratum: ${result_file%/*}/erratum.json" >&2
+      rm -f "$TMP_FILE"
+      exit 1
+    fi
+    echo "WARNING: ${result_file} has an erratum; its corrected error count is used" >&2
+  fi
+
+  jq -c --argjson erratum "$erratum" --arg run_dir "$(basename "${result_file%/*}")" '{
     run_label: (.run_id // "unknown"),
+    erratum: (if $erratum == null then null else {run: $run_dir, disposition: $erratum.disposition, erratum_pr: $erratum.erratum_pr} end),
     throughput_rps: (.metrics.throughput_rps // null),
     latency_p99_us: (.metrics.latency_p99_us // null),
-    total_errors: (.metrics.total_errors // null)
+    total_errors: ($erratum.corrected.total_errors // .metrics.total_errors // null)
   }' "$result_file" >> "$TMP_FILE"
 done
 
@@ -79,6 +91,7 @@ jq -s '
       gate: {
         cv_threshold: 0.15,
         all_total_errors_zero: $all_zero_errors,
+        runs_with_erratum: ($runs | map(.erratum | select(. != null))),
         result: (if ($throughput_cv != null and $throughput_cv <= 0.15 and $all_zero_errors and ($runs | length) > 0) then "pass" else "fail" end)
       }
     }
@@ -93,6 +106,7 @@ p99_min="$(jq -r '.latency_p99_us.min' "$SUMMARY_JSON")"
 p99_median="$(jq -r '.latency_p99_us.median' "$SUMMARY_JSON")"
 p99_max="$(jq -r '.latency_p99_us.max' "$SUMMARY_JSON")"
 gate_result="$(jq -r '.gate.result' "$SUMMARY_JSON")"
+errata_line="$(jq -r '.gate.runs_with_erratum | map("\(.run) (\(.disposition), PR #\(.erratum_pr))") | if length > 0 then "\n- Runs with an erratum: " + join(", ") else "" end' "$SUMMARY_JSON")"
 
 cat > "$SUMMARY_MD" <<EOF
 # Entity Read-By-ID Campaign Repeatability Summary
@@ -101,7 +115,7 @@ cat > "$SUMMARY_MD" <<EOF
 - Throughput (RPS): min=$throughput_min median=$throughput_median max=$throughput_max
 - Throughput CV: $throughput_cv
 - P99 latency (us): min=$p99_min median=$p99_median max=$p99_max
-- Gate result: $gate_result (pass requires CV <= 0.15 and all total_errors == 0)
+- Gate result: $gate_result (pass requires CV <= 0.15 and all total_errors == 0)${errata_line}
 EOF
 
 rm -f "$TMP_FILE"

@@ -147,6 +147,11 @@ for f in "${RESULT_FILES[@]}"; do
     echo "ERROR: constrained execution profiles are exploratory only and must not flow through aggregate-comparative-results.sh (result_path=${f})" >&2
     exit 1
   fi
+  erratum="$(find "$(dirname "$f")" -name erratum.json -print -quit)"
+  if [[ -n "$erratum" ]]; then
+    echo "ERROR: a run behind ${f} has an erratum and must not be aggregated: ${erratum}" >&2
+    exit 1
+  fi
 done
 
 if [[ "$TOTAL_RUNS" -lt 2 ]]; then

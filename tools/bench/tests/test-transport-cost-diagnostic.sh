@@ -32,6 +32,16 @@ jq -e '.requests == 1000 and .comparison_eligible == false and .kind == "diagnos
   and .target_cpus == {us_per_request: {user: 20, system: 30, irq: 0, softirq: 50}, busy_pct: 5.5, steal_pct: 0.5}' "$d/diagnostic.json" >/dev/null \
   || { cat "$d/diagnostic.json"; fail "arithmetic"; }
 [[ "$(head -1 "$T/DIAGNOSTIC.md")" == "# DIAGNOSTIC ONLY"* ]] || fail "the summary is not labelled"
+v() { echo "# host-virtio-cpu v1 clk_tck=100 host=h"; for s in "$@"; do echo "sample $s"; done; }
+v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 0 0 ok" "6000000 1 sut 130 4 0 0 ok" \
+  "8500000 1 sut 140 4 0 0 ok" "10500000 1 sut 150 4 0 0 ok" "11500000 1 sut 170 4 0 0 ok" > "$T/vhost"
+$C vhost "$T" "$T/vhost"           # from 105 to 160 ticks
+jq -e '.host_vhost_us_per_request == {sut: 550}' "$d/diagnostic.json" >/dev/null || fail "vhost time"
+grep -q "vhost threads of the sut guest, us | 550" "$T/DIAGNOSTIC.md" || fail "the summary lacks the vhost time"
+sed 's/ 4 0 0 ok$/ 3 0 0 ok/;3s/ 3 0/ 4 0/' "$T/vhost" > "$T/vhost2"
+$C vhost "$T" "$T/vhost2" 2>/dev/null && fail "accepted vhost threads that changed"
+grep -v "11500000" "$T/vhost" > "$T/vhost2"
+$C vhost "$T" "$T/vhost2" 2>/dev/null && fail "accepted samples that end inside the window"
 $C trial "$d" 100 110 100 2>/dev/null && fail "accepted a rate that was not held"
 $C trial "$d" 300 100 100 2>/dev/null && fail "accepted a wrong request size"
 printf '%s\n' 20000000 205000000 > "$d/perf-window"

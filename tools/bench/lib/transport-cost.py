@@ -3,6 +3,8 @@
 
 transport-cost.py trial <trial-dir> <request-bytes> <rate> <clk-tck>   writes <trial-dir>/diagnostic.json
 transport-cost.py summary <run-dir>                                    writes <run-dir>/DIAGNOSTIC.md
+transport-cost.py vhost <run-dir> <samples>                            adds the host's vhost time per request
+    <samples> is the output of `pve-thread-layout.sh cpu-time`, taken on the host over the whole run
 
 Inputs of a trial, all read on the target's host:
   http-start.ss, http-end.ss   `ss -tinHO` of the target's client connections, first line "at <epoch us>"
@@ -74,6 +76,7 @@ def target_cpus(directory, requests, clk_tck):
 
 def trial(directory, request_bytes, rate, clk_tck):
     seconds, http, before, after = delta(directory, "http", True)
+    window0 = sockets(os.path.join(directory, "http-start.ss"))[0]
     # Every request of the driver is the same bytes, so received bytes count requests exactly.
     for row in list(before.values()) + list(after.values()):
         if row["bytes_received"] % request_bytes:
@@ -116,7 +119,7 @@ def trial(directory, request_bytes, rate, clk_tck):
     json.dump({
         "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
         "comparison_eligible": False, **meta,
-        "requested_rate": rate, "achieved_rate": round(achieved, 1),
+        "window_us": [window0, window0 + round(seconds * 1e6)], "requested_rate": rate, "achieved_rate": round(achieved, 1),
         "window_seconds": round(seconds, 3), "requests": requests,
         "syscall_window_seconds": round(elapsed, 3),
         "client_connections": len(after), "db_connections": [len(db_before), len(db_after)],
@@ -126,6 +129,38 @@ def trial(directory, request_bytes, rate, clk_tck):
         "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},
         "target_cpus": whole,
     }, open(os.path.join(directory, "diagnostic.json"), "w"), indent=2)
+
+
+def vhost(directory, samples):
+    """CPU time of each guest's vhost threads, which the guest does not see, over the CPU window."""
+    clk_tck, series = None, {}
+    for line in open(samples):
+        f = line.split()
+        if line.startswith("# host-virtio-cpu v1"):
+            clk_tck = int(re.search(r"clk_tck=(\d+)", line).group(1))
+        elif len(f) == 9 and f[0] == "sample":
+            series.setdefault(f[3], []).append((int(f[1]), int(f[4]), int(f[5]), f[8]))
+    if not clk_tck or not series:
+        sys.exit("ERROR: no output of pve-thread-layout.sh cpu-time in " + samples)
+    for path in sorted(glob.glob(os.path.join(directory, "*", "diagnostic.json"))):
+        t = json.load(open(path))
+        start, end = t["window_us"]
+        out = {}
+        for role, rows in series.items():
+            first = max((i for i, r in enumerate(rows) if r[0] <= start), default=None)
+            last = min((i for i, r in enumerate(rows) if r[0] >= end), default=None)
+            used = rows[first:last + 1] if first is not None and last is not None else []
+            if len(used) < 3 or max(b[0] - a[0] for a, b in zip(used, used[1:])) > 3e6:
+                sys.exit(f"ERROR: {path}: the samples do not cover the window of {role}")
+            if len({r[2] for r in used}) != 1 or any(r[3] != "ok" for r in used):
+                sys.exit(f"ERROR: {path}: threads or pinning of {role} changed inside the window")
+            def at(moment, a, b):
+                return a[1] + (b[1] - a[1]) * (moment - a[0]) / (b[0] - a[0])
+            ticks = at(end, used[-2], used[-1]) - at(start, used[0], used[1])
+            out[role] = round(ticks / clk_tck * 1e6 / t["requests"], 2)
+        t["host_vhost_us_per_request"] = out
+        json.dump(t, open(path, "w"), indent=2)
+    summary(directory)
 
 
 def summary(directory):
@@ -139,9 +174,10 @@ def summary(directory):
            f"Light contract request `{trials[0]['endpoint']}`, {trials[0]['client_connections']} connections, "
            f"topology `{trials[0]['topology']}`.", "",
            "Segments: per-connection kernel counters (`ss -ti`) at both ends of a window, on the server's side "
-           "of each connection; loopback, so a segment can carry up to 64 KB and no wire packet is counted. "
+           "of each connection; a segment can carry up to 64 KB, no wire packet is counted. "
            "System calls: `perf stat` on the entry tracepoints of the server process, in a later window. "
-           "User and system time: `/proc/<pid>/stat` over the segment window, with no tracepoint enabled.", ""]
+           "User and system time: `/proc/<pid>/stat` over the segment window, with no tracepoint enabled. "
+           "Target CPUs: `/proc/stat` over the same window, everything that ran on them.", ""]
     rows = [("TCP segments sent to the client", lambda t: t["client_side_per_request"]["segments_sent"]),
             ("- of these without data (pure ACK)", lambda t: t["client_side_per_request"]["segments_without_data_sent"]),
             ("TCP segments received from the client", lambda t: t["client_side_per_request"]["segments_received"]),
@@ -160,6 +196,12 @@ def summary(directory):
             table = rows + [(f"- `{n}`", lambda t, n=n: t["syscalls_per_request"]["by_name"].get(n, 0.0)) for n in names]
             table += [("User time, us", lambda t: t["cpu_us_per_request"]["user"]),
                       ("System time, us", lambda t: t["cpu_us_per_request"]["system"])]
+            table += [(f"Target CPUs, {k}, us", lambda t, k=k: t["target_cpus"]["us_per_request"][k])
+                      for k in ("user", "system", "softirq")]
+            table += [("Target CPUs, steal %", lambda t: t["target_cpus"]["steal_pct"])]
+            if all("host_vhost_us_per_request" in t for t in own):
+                table += [(f"Host vhost threads of the {r} guest, us", lambda t, r=r: t["host_vhost_us_per_request"][r])
+                          for r in own[0]["host_vhost_us_per_request"]]
             out += [f"## {server}, {rate} requests/s", "",
                     "| Per request | " + " | ".join(f"trial {t['trial']}" for t in own) + " |",
                     "|---|" + "---:|" * len(own)]
@@ -169,5 +211,7 @@ def summary(directory):
 
 if sys.argv[1] == "trial":
     trial(sys.argv[2], *map(int, sys.argv[3:6]))
+elif sys.argv[1] == "vhost":
+    vhost(*sys.argv[2:4])
 else:
     summary(sys.argv[2])

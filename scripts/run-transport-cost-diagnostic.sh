@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run-transport-cost-diagnostic.sh — TCP segments and system calls per request at a fixed rate.
 #
-# Runs in the guest of topology single-guest-loopback:
+# Runs in the guest of topology single-guest-loopback (for three guests see --db-host below):
 #   sudo -v && JDK25_HOME=/opt/jdk25 taskset -c 12-19 scripts/run-transport-cost-diagnostic.sh \
 #     --diagnostic-mode transport-cost --rate 20000
 #
@@ -16,8 +16,13 @@
 # Tracing is on only in the last one, so it does not enter the CPU figures. The order of servers is
 # reversed on every second round.
 #
+# With --db-host and --driver-host (SSH names with key login) PostgreSQL and wrk2 run in guests of
+# their own, topology single-host-vm-bridge. The script then runs in the target's guest, CPU sets are
+# those of each guest, and during a window the only SSH connection in use is the idle one of wrk2.
+#
 # Options: --rate N (20000)  --rounds N (2)  --warmup S (60)  --window S (30)  --syscall-window S (20)
 #          --sut-cpus (0-3)  --db-cpus (4-11)  --driver-cpus (12-19)  --output DIR
+#          --db-host NAME  --driver-host NAME  (then --db-cpus and --driver-cpus default to 0-7)
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -27,13 +32,14 @@ source tools/bench/lib/target-arm.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT=0-3 DB=4-11 DRIVER=12-19 OUT=""
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST=""
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
+    --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -43,7 +49,22 @@ OUT="${OUT:-results/diagnostic/transport-cost/$(date -u +%Y%m%d-%H%M%S)-r${RATE}
 [[ "$(realpath -m "$OUT")" == "$REPO_ROOT/results/diagnostic/"* ]] || die "the output belongs under results/diagnostic/"
 [[ ! -e "$OUT" ]] || die "$OUT exists"
 
-for tool in wrk2 perf ss psql jq curl python3 taskset; do command -v "$tool" >/dev/null || die "$tool is missing"; done
+[[ -n "$DB_HOST" && -n "$DRIVER_HOST" || -z "$DB_HOST$DRIVER_HOST" ]] || die "give both --db-host and --driver-host, or neither"
+SSH=(ssh -o BatchMode=yes -o ControlMaster=auto -o "ControlPath=/tmp/exeris-transport-cost-%C" -o ControlPersist=10m)
+on() { local host="$1"; shift; if [[ -n "$host" ]]; then "${SSH[@]}" -n "$host" "$(printf '%q ' "$@")"; else "$@"; fi; }
+DB_ADDRESS=localhost TARGET_ADDRESS=127.0.0.1
+if [[ -n "$DB_HOST" ]]; then
+  TOPOLOGY=single-host-vm-bridge CONTRACT=fixed_contract_lab_pve_h1_single_read_v1
+  DB_ADDRESS="$(ssh -G "$DB_HOST" | sed -n 's/^hostname //p')"
+  DB_ADDRESS="$(getent ahostsv4 "$DB_ADDRESS" | awk '{ print $1; exit }')"
+  TARGET_ADDRESS="$(ip -4 route get "$DB_ADDRESS" | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+  [[ -n "$DB_ADDRESS" && -n "$TARGET_ADDRESS" ]] || die "no IPv4 address for $DB_HOST"
+fi
+SUT="${SUT:-0-3}" DB="${DB:-$([[ -n "$DB_HOST" ]] && echo 0-7 || echo 4-11)}"
+DRIVER="${DRIVER:-$([[ -n "$DB_HOST" ]] && echo 0-7 || echo 12-19)}"
+
+for tool in perf ss psql jq curl python3 taskset; do command -v "$tool" >/dev/null || die "$tool is missing"; done
+WRK2="$(on "$DRIVER_HOST" bash -c 'command -v wrk2')" || die "wrk2 is missing"
 sudo -n true 2>/dev/null || die "sudo asks for a password"
 [[ -x "${JDK25_HOME:-}/bin/java" ]] || die "JDK25_HOME names no JDK"
 [[ "$("$JDK25_HOME/bin/java" -version 2>&1)" == *'"25'* ]] || die "JDK25_HOME is not a JDK 25"
@@ -67,10 +88,11 @@ done
 PID="" DRIVER_PID=""
 stop_trial() {
   [[ -z "$DRIVER_PID" ]] || { kill "$DRIVER_PID" 2>/dev/null || true; wait "$DRIVER_PID" 2>/dev/null || true; }
+  [[ -z "$DRIVER_HOST" ]] || on "$DRIVER_HOST" pkill -x wrk2 || true
   [[ -z "$PID" ]] || bench_arm_stop "$PID"
   PID="" DRIVER_PID=""
 }
-trap 'stop_trial; sudo -n systemctl stop postgresql@16-main' EXIT
+trap 'stop_trial; on "$DB_HOST" sudo -n systemctl stop postgresql@16-main' EXIT
 
 snapshot() {  # <dir> <start|end>
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "sport = :$port" | sed 's/^/ESTAB /'; } > "$1/http-$2.ss"
@@ -83,15 +105,15 @@ trial() {  # <server> <number>
   local server="$1" port="${PORT[$1]}" dir="$OUT/$2-$1" pid_file="/tmp/exeris-transport-cost.pid" url body
   mkdir -p "$dir"
   echo "== trial $2: $server"
-  sudo -n systemctl set-property --runtime postgresql@16-main "AllowedCPUs=$DB"
-  cmp -s runtime/db/native/entity-read-by-id.conf /etc/postgresql/16/main/conf.d/exeris-benchmark.conf \
+  on "$DB_HOST" sudo -n systemctl set-property --runtime postgresql@16-main "AllowedCPUs=$DB"
+  on "$DB_HOST" cat /etc/postgresql/16/main/conf.d/exeris-benchmark.conf | cmp -s - runtime/db/native/entity-read-by-id.conf \
     || die "the installed PostgreSQL settings differ from the repository's; run runtime/db/native/provision.sh"
-  sudo -n systemctl restart postgresql@16-main
-  for _ in {1..30}; do pg_isready -q -h localhost && break; sleep 1; done
-  PGPASSWORD=benchmark PGHOST=localhost bash runtime/db/seed/seed-apply.sh > "$dir/seed.log" 2>&1 || die "seed, see $dir/seed.log"
-  PGPASSWORD=benchmark PGHOST=localhost bash scenarios/entity-read-by-id/seed/verify-seed.sh >> "$dir/seed.log" 2>&1 || die "seed check, see $dir/seed.log"
+  on "$DB_HOST" sudo -n systemctl restart postgresql@16-main
+  for _ in {1..30}; do pg_isready -q -h "$DB_ADDRESS" && break; sleep 1; done
+  PGPASSWORD=benchmark PGHOST="$DB_ADDRESS" bash runtime/db/seed/seed-apply.sh > "$dir/seed.log" 2>&1 || die "seed, see $dir/seed.log"
+  PGPASSWORD=benchmark PGHOST="$DB_ADDRESS" bash scenarios/entity-read-by-id/seed/verify-seed.sh >> "$dir/seed.log" 2>&1 || die "seed check, see $dir/seed.log"
   (
-    export EXERIS_DB_JDBC_URL="jdbc:postgresql://localhost:5432/benchmark_db?preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false"
+    export EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_ADDRESS}:5432/benchmark_db?preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false"
     export EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark EXERIS_DB_POOL_MIN_SIZE=16 EXERIS_DB_POOL_MAX_SIZE=256
     export SERVER_CPU_AFFINITY="$SUT"
     # The start command redirects the server's own output; the pid file is the script's.
@@ -101,7 +123,7 @@ trial() {  # <server> <number>
     eval "$EXTERNAL_START_CMD"
   )
   PID="$(cat "$pid_file")"; rm -f "$pid_file"
-  url="http://127.0.0.1:${port}${URL_PATH}"
+  url="http://${TARGET_ADDRESS}:${port}${URL_PATH}"
   for _ in {1..60}; do body="$(curl -fsS "$url" 2>/dev/null)" && break; sleep 1; done
   [[ -n "${body:-}" ]] || die "$server does not answer $url"
   [[ "$(taskset -cp "$PID")" == *": $SUT" ]] || die "$server is not on CPUs $SUT"
@@ -113,7 +135,7 @@ trial() {  # <server> <number>
       workload_contract: $contract, guest_cpus: {sut: $sut, db: $db, loadgen: $driver},
       body_sha256: $body, jar_sha256: $jar, command_line: $cmdline}' > "$dir/trial.json"
 
-  drive() { taskset -c "$DRIVER" wrk2 -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
+  drive() { on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
   drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "wrk2 failed, see $dir/wrk2-warmup.log"
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
@@ -133,7 +155,7 @@ trial() {  # <server> <number>
     '{host_window_us: [$from, $to]}' > "$dir/guest-window.json"
   # wrk2 sends the request line, the Host header with the port, and nothing else.
   python3 tools/bench/lib/transport-cost.py trial "$dir" \
-    "$(printf 'GET %s HTTP/1.1\r\nHost: 127.0.0.1:%s\r\n\r\n' "$URL_PATH" "$port" | wc -c)" "$RATE" "$(getconf CLK_TCK)"
+    "$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)" "$RATE" "$(getconf CLK_TCK)"
   stop_trial
 }
 
@@ -144,7 +166,7 @@ jq -n '{claim_status: "non_eligible", reason: "diagnostic_only", final_reason: "
   rejection_codes: ["DIAGNOSTIC_ONLY"]}' > "$OUT/claim-status.json"
 jq -n --arg commit "$(git rev-parse HEAD)" --arg dirty "$(git status --porcelain --untracked-files=no | wc -l)" \
   --arg kernel "$(uname -r)" --arg jdk "$("$JDK25_HOME/bin/java" -version 2>&1 | sed -n 2p)" \
-  --arg wrk2 "$(sha256sum "$(command -v wrk2)" | cut -d' ' -f1)" --arg perf "$(perf --version)" \
+  --arg wrk2 "$(on "$DRIVER_HOST" sha256sum "$WRK2" | cut -d' ' -f1)" --arg perf "$(perf --version)" \
   --arg pg "$(psql --version)" --arg start "$(date -u +%FT%TZ)" \
   '{kind: "diagnostic", started_at: $start, commit: $commit, modified_files: ($dirty | tonumber), guest_kernel: $kernel,
     jdk: $jdk, wrk2_sha256: $wrk2, perf: $perf, postgresql: $pg}' > "$OUT/diagnostic-env.json"

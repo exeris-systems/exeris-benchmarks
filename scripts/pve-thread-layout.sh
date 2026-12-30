@@ -33,6 +33,11 @@ SFX="${PVE_GUEST_NAME_SUFFIX:-}"
 # the vCPU threads too. The single guest of topology single-guest-loopback (guest CPUs 0-3 target,
 # 4-11 database, 12-19 load driver) is selected with PVE_THREAD_LAYOUT=loopback.
 [[ "${PVE_THREAD_LAYOUT:-}" != loopback ]] || PVE_THREAD_LAYOUT="${PVE_LOOPBACK_VMID:-7811}|exb-loop${SFX}|all|20|=2,3,18,19,8-11,24-27,12-15,28-31|4-6,20-22"
+# PVE_THREAD_LAYOUT=three selects the guests of pve-create-loopback-guest.sh GUEST_SET=three, each role
+# on the same host CPUs as in the loopback guest and pinned one to one as there.
+[[ "${PVE_THREAD_LAYOUT:-}" != three ]] || PVE_THREAD_LAYOUT="7821|exb2-sut${SFX}|sut|4|=2,3,18,19|4,20
+7822|exb2-db${SFX}|db|8|=8-11,24-27|5,21
+7823|exb2-loadgen${SFX}|loadgen|8|=12-15,28-31|6,22"
 LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut${SFX}|sut|4|2,3,18,19|4,20
 7802|exb-db${SFX}|db|8|8-11,24-27|5,21
 7803|exb-loadgen${SFX}|loadgen|8|12-15,28-31|6,22}"

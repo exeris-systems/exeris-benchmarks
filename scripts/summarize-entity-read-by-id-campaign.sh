@@ -73,7 +73,7 @@ jq -s '
   | ($runs | map(.latency_p99_us) | sort) as $p99
   | (mean($throughput)) as $throughput_mean
   | (stddev_pop($throughput)) as $throughput_stddev
-  | if $throughput_mean == null or $throughput_mean == 0 then null else ($throughput_stddev / $throughput_mean) end as $throughput_cv
+  | (if $throughput_mean == null or $throughput_mean == 0 then null else ($throughput_stddev / $throughput_mean) end) as $throughput_cv
   | ($runs | all(.total_errors == 0)) as $all_zero_errors
   | {
       sample_size: ($runs | length),

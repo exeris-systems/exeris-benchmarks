@@ -19,6 +19,7 @@ Inputs of a trial, all read on the target's host:
 """
 import glob
 import json
+import math
 import os
 import re
 import subprocess
@@ -102,11 +103,24 @@ def calls_per_request(total, calls, requests):
 
 
 def syscalls(directory, rate):
-    """The window after a measurement of run-entity-read-by-id.sh; requests from the driver's mean rate."""
+    """The window after a measurement of run-entity-read-by-id.sh.
+
+    Tracing slows a saturated server down, so the driver's mean rate over its whole load is not the
+    rate inside the window. The driver sends one request over and over: the bytes each connection has
+    received are whole multiples of its size, and their greatest common divisor is that size.
+    """
     seconds, total, calls = perf_counts(directory)
-    json.dump({"status": "measured", "window_seconds": round(seconds, 3), "requests_per_second": rate,
-               "note": "separate load after the measurement window; requests = the driver's mean rate over that load",
-               **calls_per_request(total, calls, rate * seconds)},
+    span, http, before, after = delta(directory, "http", True)
+    size = math.gcd(*(row["bytes_received"] for row in (*before.values(), *after.values())))
+    if len(after) < 8 or size < 16:
+        sys.exit(f"ERROR: the size of a request cannot be told from {len(after)} connections ({size} bytes)")
+    inside = http["bytes_received"] / size / span
+    if not 0.5 < inside / rate < 1.2:
+        sys.exit(f"ERROR: {inside:.0f} requests/s in the window, {rate:.0f} over the whole load")
+    json.dump({"status": "measured", "window_seconds": round(seconds, 3), "requests_per_second": round(inside, 1),
+               "requests_per_second_whole_load": rate, "request_bytes": size,
+               "note": "separate load after the measurement window; requests counted from the bytes the server received in the window",
+               **calls_per_request(total, calls, inside * seconds)},
               open(os.path.join(directory, "syscalls-per-request.json"), "w"), indent=2)
 
 

@@ -1491,12 +1491,12 @@ mark_run_phase() {
 
 # The result of the trial does not depend on this step: a failure is recorded, not fatal.
 count_syscalls_after_measurement() {
-  local seconds=$((SYSCALL_WINDOW_SECONDS + 15)) log="$OUTPUT_DIR/syscall-window-driver.log" load why="" rate remote="${SUT_TRIAL_DIR}-syscalls"
+  local seconds=$((SYSCALL_WINDOW_SECONDS + 15)) log="$OUTPUT_DIR/syscall-window-driver.log" load why="" rate port="${BASE_URL##*:}" remote="${SUT_TRIAL_DIR}-syscalls"
   local -a driver=(wrk -t "$THREADS" -c "$CONNECTIONS" -d "${seconds}s" --script "$SCENARIO_DIR/wrk.lua" --latency "$BASE_URL$ENTITY_READ_ENDPOINT_PATH")
   bash -c "$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" "${driver[@]}")" > "$log" 2>&1 &
   load=$!
   sleep 10
-  bench_role_sut_agent syscalls "$TARGET_APP_PID" "$remote" "$SYSCALL_WINDOW_SECONDS" || why="perf failed on the SUT host"
+  bench_role_sut_agent syscalls "$TARGET_APP_PID" "$remote" "$SYSCALL_WINDOW_SECONDS" "$port" || why="perf failed on the SUT host"
   wait "$load" || why="${why:-the load driver failed}"
   [[ -n "$why" ]] || bench_role_pull sut "$remote" "$OUTPUT_DIR" || why="the counts could not be collected"
   rate="$(sed -n 's/^Requests\/sec:[[:space:]]*//p' "$log")"

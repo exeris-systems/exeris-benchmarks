@@ -45,8 +45,12 @@ PY
 
 mkdir "$T/s"; printf '%s\n' "1000,,raw_syscalls:sys_enter,1,100.00,," "300,,syscalls:sys_enter_futex,1,100.00,," > "$T/s/perf.csv"
 printf '%s\n' 1000000 3000000 > "$T/s/perf-window"
-python3 tools/bench/lib/transport-cost.py syscalls "$T/s" 50
-jq -e '.total == 10 and .by_name == {futex: 3, other: 7} and .window_seconds == 2' "$T/s/syscalls-per-request.json" >/dev/null || fail "system calls"
+# 8 connections, 100 requests of 71 bytes in 2 s, while the driver's mean over its whole load is 60/s
+for end in start:0:1000000 end:1:3000000; do IFS=: read -r name late at <<<"$end"
+  { echo "at $at"; for c in 1 2 3 4 5 6 7 8; do
+      echo "ESTAB 0 0 10.0.0.1:80 10.0.0.2:$c cubic bytes_received:$((71 * (c + 10 + late * (c < 5 ? 12 : 13))))"; done; } > "$T/s/http-$name.ss"; done
+python3 tools/bench/lib/transport-cost.py syscalls "$T/s" 60
+jq -e '.total == 10 and .by_name == {futex: 3, other: 7} and .window_seconds == 2 and .requests_per_second == 50 and .request_bytes == 71' "$T/s/syscalls-per-request.json" >/dev/null || fail "system calls"
 order="$(grep -nE 'sampler-stop "\$SUT_TRIAL_DIR" \|\| true$|^    count_syscalls_after_measurement' scripts/run-entity-read-by-id.sh | tail -2 | sed "s/.*sampler-stop.*/stop/;s/.*count_.*/count/" | xargs)"
 [[ "$order" == "stop count" ]] || fail "system calls are not counted after the sampler has stopped: $order"
 echo "PASS: thread counters"

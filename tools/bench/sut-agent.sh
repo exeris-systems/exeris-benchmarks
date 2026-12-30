@@ -13,7 +13,7 @@
 #   sampler-stop <dir>                stops it and writes <dir>/resource-sampler-cost.json
 #   collect <pid> <dir>               resource-metrics.json and the footprint snapshot, target still alive
 #   syscalls-check                    fails when system calls cannot be counted here (perf, passwordless sudo)
-#   syscalls <pid> <dir> <seconds>    counts them, under a load of its own after the measurement
+#   syscalls <pid> <dir> <seconds> <port>  counts them, under a load of its own after the measurement
 #   alive <pid>
 #   stop-arm <pid>
 #   stop-all-arms                     every arm of the manifest, by its env file's EXTERNAL_STOP_CMD
@@ -102,7 +102,7 @@ case "$command" in
     ;;
   syscalls)
     mkdir -p "$2"
-    bench_count_syscalls "$1" "$2" "$3" "$(bench_syscall_events)"
+    bench_count_syscalls "$1" "$2" "$3" "$(bench_syscall_events)" "$4"
     ;;
   alive)    kill -0 "$1" 2>/dev/null ;;
   stop-arm) bench_arm_stop "$1" ;;

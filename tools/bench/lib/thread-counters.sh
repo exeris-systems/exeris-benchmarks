@@ -21,10 +21,13 @@ bench_syscall_events() {
   echo "$events"
 }
 
-# bench_count_syscalls <pid> <dir> <seconds> <events>: writes <dir>/perf.csv and <dir>/perf-window
+# bench_count_syscalls <pid> <dir> <seconds> <events> [port]: writes <dir>/perf.csv and <dir>/perf-window;
+# with a port also http-start.ss and http-end.ss, the server's client connections at the ends of the window
 bench_count_syscalls() {
   # The window is timed by the command perf waits for: with -p, perf adds its duration_time up over threads.
   sudo -n perf stat -x, -o "$2/perf.csv" -e "$4" -p "$1" -- \
-    bash -c 'echo "${EPOCHREALTIME//[!0-9]/}"; sleep "$1"; echo "${EPOCHREALTIME//[!0-9]/}"' _ "$3" > "$2/perf-window" \
+    bash -c 'now() { echo "${EPOCHREALTIME//[!0-9]/}"; }
+      sockets() { [[ -z "$2" ]] || { echo "at $(now)"; ss -tinHO state established "sport = :$2" | sed "s/^/ESTAB /"; } > "$3/http-$1.ss"; }
+      now; sockets start "$2" "$3"; sleep "$1"; sockets end "$2" "$3"; now' _ "$3" "${5:-}" "$2" > "$2/perf-window" \
     && sudo -n chown "$(id -u)" "$2/perf.csv"
 }

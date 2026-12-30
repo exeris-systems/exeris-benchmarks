@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# pve-thread-layout.sh — keep QEMU helper threads off the vCPU sets of the benchmark guests.
+#
+# Proxmox `affinity` confines the whole QEMU process, so the vhost, I/O and main-loop threads of a
+# guest compete with its vCPUs and the guest sees steal under network load. This script moves
+# every thread except "CPU n/KVM" to helper CPUs outside the pinned sets.
+#
+# It runs on the hypervisor host as root, from standard input: nothing is written or installed there.
+#
+#   ssh root@<host> 'bash -s -- verify'   < scripts/pve-thread-layout.sh   # read-only (default)
+#   ssh root@<host> 'bash -s -- ps'       < scripts/pve-thread-layout.sh   # read-only, ps view per thread
+#   ssh root@<host> 'bash -s -- apply'    < scripts/pve-thread-layout.sh   # taskset, then verify
+#   ssh root@<host> 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh   # CPU ticks every second, until interrupted
+#
+# apply can be repeated; it changes running threads only and no VM configuration. A guest that is
+# stopped and started gets new threads, so apply again. Threads QEMU starts later inherit the
+# affinity of the thread that starts them.
+#
+#   scripts/pve-thread-layout.sh check-file <verify output> <earliest epoch> [role...]
+#       Runs anywhere. Fails unless the output shows the expected layout for the roles (default: all)
+#       and was taken at or after <earliest epoch>.
+#
+# Exit: 0 as expected, 1 the layout differs, 2 usage or refused.
+set -euo pipefail
+
+# vmid | guest name | role | vCPUs | CPUs of the vCPU threads | CPUs of every other thread
+LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut-sw78235|sut|4|2,3,18,19|4,20
+7802|exb-db-sw78235|db|8|8-11,24-27|5,21
+7803|exb-loadgen-sw78235|loadgen|8|12-15,28-31|6,22}"
+RUN_DIR="${PVE_RUN_DIR:-/var/run/qemu-server}"
+# The cpu-time loop keeps itself off every CPU named above.
+SAMPLER_CPUS="${PVE_SAMPLER_CPUS:-0,16}"
+
+die() { echo "ERROR: $*" >&2; exit 2; }
+
+# "2-3,18" -> "2,3,18"
+expand() {
+  local part i out=""
+  local -a parts
+  IFS=',' read -r -a parts <<<"$1"
+  for part in "${parts[@]}"; do
+    for (( i = ${part%-*}; i <= ${part#*-}; i++ )); do out+="${out:+,}$i"; done
+  done
+  printf '%s\n' "$out"
+}
+
+# PID of the guest, after checking that the process is that guest.
+guest_pid() {
+  local vmid="$1" name="$2" pid cmdline
+  [[ -r "${RUN_DIR}/${vmid}.pid" ]] || return 1
+  pid="$(tr -d '[:space:]' < "${RUN_DIR}/${vmid}.pid")"
+  [[ "$pid" =~ ^[0-9]+$ && -d "/proc/${pid}/task" ]] || return 1
+  cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline")"
+  [[ " $cmdline" == *" -id ${vmid} "* && " $cmdline" == *" -name ${name}"[,\ ]* ]] \
+    || die "process ${pid} of VM ${vmid} is not guest '${name}'; nothing was changed"
+  printf '%s\n' "$pid"
+}
+
+# Task directories of the guest: its threads, and vhost workers that run as kernel threads.
+VHOST_KTHREADS=()
+find_vhost_kthreads() {
+  local pid="$1" dir comm
+  VHOST_KTHREADS=()
+  for dir in /proc/[0-9]*; do
+    IFS= read -r comm 2>/dev/null < "${dir}/comm" || continue
+    if [[ "$comm" == "vhost-${pid}" ]]; then VHOST_KTHREADS+=("${dir}/task/${dir##*/}"); fi
+  done
+}
+
+# read_task <task dir>: sets COMM, KIND, AFFINITY; fails when the thread is gone.
+read_task() {
+  local key value
+  AFFINITY=""
+  IFS= read -r COMM 2>/dev/null < "$1/comm" || return 1
+  case "$COMM" in
+    "CPU "*/KVM) KIND=vcpu ;;
+    vhost-*)     KIND=vhost ;;
+    *)           KIND=other ;;
+  esac
+  while IFS=$':\t ' read -r key value; do
+    if [[ "$key" == Cpus_allowed_list ]]; then AFFINITY="$value"; break; fi
+  done 2>/dev/null < "$1/status" || return 1
+  [[ -n "$AFFINITY" ]]
+}
+
+verify() {
+  local vmid name role vcpus vcpu_set helper_set pid dir want state bad=0
+  echo "# host-thread-layout v1 at=$(date +%s) host=$(uname -n)"
+  echo "# vmid role pid tid kind affinity expected state thread"
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    if ! pid="$(guest_pid "$vmid" "$name")"; then
+      echo "$vmid $role - - missing - - DIFFERS -"; bad=1; continue
+    fi
+    find_vhost_kthreads "$pid"
+    for dir in /proc/"$pid"/task/* "${VHOST_KTHREADS[@]}"; do
+      read_task "$dir" || continue
+      want="$helper_set"; [[ "$KIND" == vcpu ]] && want="$vcpu_set"
+      want="$(expand "$want")"; AFFINITY="$(expand "$AFFINITY")"; state=ok
+      [[ "$AFFINITY" == "$want" ]] || { state=DIFFERS; bad=1; }
+      echo "$vmid $role $pid ${dir##*/} $KIND $AFFINITY $want $state $COMM"
+    done
+  done <<<"$LAYOUT"
+  if [[ "$bad" == 0 ]]; then echo "# result ok"; else echo "# result DIFFERS"; fi
+  return "$bad"
+}
+
+apply() {
+  local vmid name role vcpus vcpu_set helper_set pid dir
+  local -a pids=()
+  # Every guest is checked before any thread is moved.
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    pid="$(guest_pid "$vmid" "$name")" || die "guest ${name} (${vmid}) is not running; nothing was changed"
+    pids+=("$pid")
+  done <<<"$LAYOUT"
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    pid="${pids[0]}"; pids=("${pids[@]:1}")
+    find_vhost_kthreads "$pid"
+    for dir in /proc/"$pid"/task/* "${VHOST_KTHREADS[@]}"; do
+      read_task "$dir" || continue
+      if [[ "$KIND" == vcpu || "$(expand "$AFFINITY")" == "$(expand "$helper_set")" ]]; then continue; fi
+      taskset -cp "$helper_set" "${dir##*/}" >/dev/null || [[ ! -d "$dir" ]]
+    done
+  done <<<"$LAYOUT"
+  verify
+}
+
+show_ps() {
+  local vmid name rest pid f
+  while IFS='|' read -r vmid name rest; do
+    echo "== ${vmid} ${name}"
+    pid="$(guest_pid "$vmid" "$name")" || { echo "not running"; continue; }
+    ps -T -o tid,comm,psr,pcpu -p "$pid"
+  done <<<"$LAYOUT"
+  echo "== other running guests (record them in the host-facts file)"
+  for f in "$RUN_DIR"/*.pid; do
+    vmid="$(basename "$f" .pid)"
+    if [[ "$vmid" =~ ^[0-9]+$ ]] && ! grep -q "^${vmid}|" <<<"$LAYOUT" && [[ -d "/proc/$(cat "$f")" ]]; then
+      echo "${vmid} $(grep -E '^Cpus_allowed_list' "/proc/$(cat "$f")/status")"
+    fi
+  done
+}
+
+# One line per guest and second: sample <epoch us> <vmid> <role> <vhost ticks> <vhost threads>
+# <other helper ticks> <vcpu ticks> <ok|DIFFERS>. Ticks are utime+stime since the thread started.
+cpu_time() {
+  local vmid name role vcpus vcpu_set helper_set pid dir line now state want
+  local -a fields
+  local -A ticks pid_of
+  taskset -cp "$SAMPLER_CPUS" $$ >/dev/null
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    pid_of[$vmid]="$(guest_pid "$vmid" "$name")" || die "guest ${name} (${vmid}) is not running"
+  done <<<"$LAYOUT"
+  echo "# host-virtio-cpu v1 clk_tck=$(getconf CLK_TCK) host=$(uname -n)"
+  while :; do
+    while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+      pid="${pid_of[$vmid]}"; ticks=([vcpu]=0 [vhost]=0 [other]=0 [n]=0); state=ok
+      [[ -n "${kthreads_of_pid[$pid]+x}" ]] || { find_vhost_kthreads "$pid"; kthreads_of_pid[$pid]="${VHOST_KTHREADS[*]:-}"; }
+      now="${EPOCHREALTIME//[!0-9]/}"
+      # shellcheck disable=SC2086
+      for dir in /proc/"$pid"/task/* ${kthreads_of_pid[$pid]}; do
+        read_task "$dir" || continue
+        IFS= read -r line 2>/dev/null < "$dir/stat" || continue
+        read -r -a fields <<<"${line##*) }"
+        ticks[$KIND]=$(( ticks[$KIND] + fields[11] + fields[12] ))
+        if [[ "$KIND" == vhost ]]; then ticks[n]=$(( ticks[n] + 1 )); fi
+        want="$helper_set"; [[ "$KIND" == vcpu ]] && want="$vcpu_set"
+        [[ "$AFFINITY" == "$want" ]] || same_cpus "$AFFINITY" "$want" || state=DIFFERS
+      done
+      echo "sample $now $vmid $role ${ticks[vhost]} ${ticks[n]} ${ticks[other]} ${ticks[vcpu]} $state"
+    done <<<"$LAYOUT"
+    sleep 1
+  done
+}
+declare -A kthreads_of_pid=() SAME=()
+# Remembered, so the loop forks only for a pair it has not seen.
+same_cpus() {
+  [[ -n "${SAME["$1=$2"]:-}" ]] || SAME["$1=$2"]="$([[ "$(expand "$1")" == "$(expand "$2")" ]] && echo yes || echo no)"
+  [[ "${SAME["$1=$2"]}" == yes ]]
+}
+
+check_file() {
+  local file="$1" earliest="$2" vmid name role vcpus vcpu_set helper_set at rows bad=0
+  shift 2
+  [[ -r "$file" ]] || die "not readable: $file"
+  at="$(sed -nE '1s/^# host-thread-layout v1 at=([0-9]+) .*/\1/p' "$file" | tr -d '\r')"
+  [[ -n "$at" ]] || { echo "not an output of 'pve-thread-layout.sh verify': $file"; return 1; }
+  if (( at < earliest )); then
+    echo "taken at $(date -u -d "@$at" +%FT%TZ), before a guest started ($(date -u -d "@$earliest" +%FT%TZ)): run apply and verify again"
+    bad=1
+  fi
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    [[ $# -eq 0 || " $* " == *" $role "* ]] || continue
+    rows="$(tr -d '\r' < "$file" | awk -v id="$vmid" -v n="$vcpus" -v v="$(expand "$vcpu_set")" -v h="$(expand "$helper_set")" '
+      $1 != id { next }
+      { count[$5]++; want = ($5 == "vcpu") ? v : h
+        if ($6 != want) printf "%s %s thread %s (%s) is on CPUs %s, expected %s\n", id, $2, $4, $5, $6, want }
+      END {
+        if (count["vcpu"] != n) printf "%s: %d vCPU threads listed, expected %d\n", id, count["vcpu"], n
+        if (!count["vhost"]) printf "%s: no vhost thread listed\n", id
+        if (!count["other"]) printf "%s: no other QEMU thread listed\n", id
+      }')"
+    if [[ -n "$rows" ]]; then echo "$rows"; bad=1; fi
+  done <<<"$LAYOUT"
+  return "$bad"
+}
+
+main() {
+  case "${1:-verify}" in
+    verify)     verify ;;
+    apply)      apply ;;
+    ps)         show_ps ;;
+    cpu-time)   cpu_time ;;
+    check-file) [[ $# -ge 3 && "$3" =~ ^[0-9]+$ ]] || die "check-file needs <file> <earliest epoch>"; shift; check_file "$@" ;;
+    *)          die "unknown command '$1' (verify, ps, apply, cpu-time, check-file)" ;;
+  esac
+}
+main "$@"

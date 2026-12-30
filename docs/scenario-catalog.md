@@ -337,7 +337,7 @@ Examples:
 | Driver | wrk |
 | Transport | H1 (loopback) |
 
-> **LOOPBACK CAVEAT:** `transport_mode=loopback-h1`. Results are not equivalent to network-path measurements. All result artifacts must carry `transport_mode=loopback-h1`.
+> **LOOPBACK CAVEAT:** `transport_mode=loopback-h1`. Results are not equivalent to network-path measurements. All result artifacts of a single-box run must carry `transport_mode=loopback-h1`. The `fixed_contract_lab_*` contracts put the roles on separate hosts and carry `transport_mode=network-h1`; their results are not comparable with loopback results.
 
 #### Claim scope
 

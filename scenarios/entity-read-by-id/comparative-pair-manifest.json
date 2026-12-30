@@ -170,7 +170,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm A: eu.exeris:0.10.2 on JDK 26, app at release 26, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm A: eu.exeris:0.10.2 on JDK 26, app at release 26, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j26p",
@@ -179,7 +179,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm B: eu.exeris:0.11.0 on JDK 26, app at release 26, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm B: eu.exeris:0.11.0 on JDK 26, app at release 26, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j26",
@@ -188,7 +188,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm C-prime: eu.exeris:0.11.0 on JDK 26, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm C-prime: eu.exeris:0.11.0 on JDK 26, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j25",
@@ -197,7 +197,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm C: eu.exeris:0.11.0 on JDK 25, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm C: eu.exeris:0.11.0 on JDK 25, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j28",
@@ -206,7 +206,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm D: eu.exeris:0.11.0 on JDK 28, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm D: eu.exeris:0.11.0 on JDK 28, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j28f",
@@ -215,7 +215,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm D-prime: eu.exeris:0.11.0 on JDK 28, app at release 25, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm D-prime: eu.exeris:0.11.0 on JDK 28, app at release 25, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110-j28p",
@@ -224,7 +224,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm D-double-prime: eu.exeris:0.11.0 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm D-double-prime: eu.exeris:0.11.0 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0110pv-j28p",
@@ -233,7 +233,7 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm E: eu.exeris.preview:0.11.0 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm E: eu.exeris.preview:0.11.0 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     },
     {
       "target_id": "exeris-k0111pv-j28p",
@@ -242,7 +242,25 @@
       "transport_mode": "loopback-h1",
       "maturity": "candidate",
       "claim_scope": "comparison_eligible",
-      "notes": "Kernel-version ladder arm F: eu.exeris.preview:0.11.1 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - the three kernel coordinates cannot share a JDK, so any other pairing moves kernel version, JDK and feature set at once."
+      "notes": "Kernel-version ladder arm F: eu.exeris.preview:0.11.1 on JDK 28, app at release 28, preview flag on. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
+    },
+    {
+      "target_id": "exeris-k0120-j25",
+      "tier": "community",
+      "protocol_mode": "h1",
+      "transport_mode": "loopback-h1",
+      "maturity": "candidate",
+      "claim_scope": "comparison_eligible",
+      "notes": "Kernel-version ladder arm G: eu.exeris:0.12.0 on JDK 25, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
+    },
+    {
+      "target_id": "exeris-k0132-j25",
+      "tier": "community",
+      "protocol_mode": "h1",
+      "transport_mode": "loopback-h1",
+      "maturity": "candidate",
+      "claim_scope": "comparison_eligible",
+      "notes": "Kernel-version ladder arm H: eu.exeris:0.13.2 on JDK 25, app at release 25, preview flag off. Eligible ONLY inside the declared legs of runtime/drivers/kernel-version-axis-arms.json - any other pairing can move kernel version, JDK and feature set at once."
     }
   ],
   "allowed_pairs": [
@@ -619,6 +637,42 @@
       "transport_mode": "loopback-h1",
       "workload_profile_key": "entity-read-by-id-community-h1-loopback-runtime-wrk",
       "axis_note": "Kernel-version ladder leg D-double-prime->F. Isolates: kernel coordinate eu.exeris:0.11.0 -> eu.exeris.preview:0.11.1 (StructuredTaskScope + the full carrier sweep). Held constant: app build, JDK (28), preview flag (on). Claim: distributed line vs the full preview line - the headline figure for adopting the preview coordinate. Measured directly rather than summed from D-double-prime->E and E->F, so it does not inherit either leg's error.. Within-exeris ladder only - never a cross-runtime number."
+    },
+    {
+      "pair_id": "exeris-k0110-j25__exeris-k0120-j25",
+      "targets": [
+        "exeris-k0110-j25",
+        "exeris-k0120-j25"
+      ],
+      "tier": "community",
+      "protocol_mode": "h1",
+      "transport_mode": "loopback-h1",
+      "workload_profile_key": "entity-read-by-id-community-h1-loopback-runtime-wrk",
+      "axis_note": "Kernel-version ladder leg C->G. Isolates: kernel version 0.11.0 -> 0.12.0, with the transitive versions its POM carries (bcprov-jdk18on 1.84 -> 1.86, jctools-core 4.0.5 -> 4.0.7, slf4j-api 2.0.17 -> 2.0.20). Held constant: app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8). Claim: the 0.12 release delta on the LTS. Within-exeris ladder only - never a cross-runtime number."
+    },
+    {
+      "pair_id": "exeris-k0120-j25__exeris-k0132-j25",
+      "targets": [
+        "exeris-k0120-j25",
+        "exeris-k0132-j25"
+      ],
+      "tier": "community",
+      "protocol_mode": "h1",
+      "transport_mode": "loopback-h1",
+      "workload_profile_key": "entity-read-by-id-community-h1-loopback-runtime-wrk",
+      "axis_note": "Kernel-version ladder leg G->H. Isolates: kernel version 0.12.0 -> 0.13.2, with the transitive version its POM carries (bcprov-jdk18on 1.86 -> 1.87). Held constant: app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8). Claim: the 0.13 line delta on the LTS (0.13.0, 0.13.1 and 0.13.2 together). Within-exeris ladder only - never a cross-runtime number."
+    },
+    {
+      "pair_id": "exeris-k0110-j25__exeris-k0132-j25",
+      "targets": [
+        "exeris-k0110-j25",
+        "exeris-k0132-j25"
+      ],
+      "tier": "community",
+      "protocol_mode": "h1",
+      "transport_mode": "loopback-h1",
+      "workload_profile_key": "entity-read-by-id-community-h1-loopback-runtime-wrk",
+      "axis_note": "Kernel-version ladder leg C->H. Isolates: kernel version 0.11.0 -> 0.13.2, with the transitive versions its POM carries (bcprov-jdk18on 1.84 -> 1.87, jctools-core 4.0.5 -> 4.0.7, slf4j-api 2.0.17 -> 2.0.20). Held constant: app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8). Claim: mainline 0.11.0 vs the current release - the headline figure for the mainline ladder. Measured directly rather than summed from C->G and G->H, so it does not inherit either leg's error.. Within-exeris ladder only - never a cross-runtime number."
     }
   ],
   "forbidden_pairs": [

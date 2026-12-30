@@ -7,6 +7,52 @@ set -euo pipefail
 #   --cpu-affinity 0-2 --client-cpu-affinity 3-9 (target 3 cores, driver 7, leave 10-11 for OS/Postgres).
 #   --driver h2load is exploratory-only (h2load H1 vs wrk H1 is not directly comparable; h2load emits no latency percentiles). --h2load-axis h2c selects the "HTTP/2, no --h1" axis (transport_mode=loopback-h2); whether the wire is cleartext h2c or h2-over-TLS depends on BENCHMARK_TLS_ENABLED and is recorded in result.json `tls`.
 #
+# Role hosts: [--sut-host <addr>] [--db-host <[user@]host>] [--loadgen-host <[user@]host>] [--roles-file <file>]
+#   Each role defaults to the local host; with none set, everything runs on this host over loopback.
+#   --sut-host      BENCH_SUT_HOST      address or name of THIS host as the load generator reaches it. The runner
+#                                       always runs on the SUT host: it starts, pins and samples the target locally.
+#   --db-host       BENCH_DB_HOST       PostgreSQL runs on that host (SSH destination), from the same compose file,
+#                                       image and init SQL, with host networking and no container cpuset; or from
+#                                       the distribution package when BENCH_DB_RUNTIME=native.
+#   --loadgen-host  BENCH_LOADGEN_HOST  the load driver runs on that host (SSH destination), from its own checkout
+#                                       (wrk.lua and WRK_REQUEST_PATH are taken there). Requires --sut-host.
+#   --roles-file    BENCH_ROLES_FILE    KEY=VALUE file holding the three hosts (and BENCH_DB_RUNTIME, BENCH_DB_REPO_DIR,
+#                                       BENCH_LOADGEN_REPO_DIR, BENCH_ROLE_SSH_OPTS): the one place addresses are
+#                                       read from. Template: runtime/env/role-hosts.example.env.
+#   With a role on another host: requests and queries go straight to the resolved LAN address (no proxy, tunnel
+#   or forwarder); SSH carries control commands and the driver's stdout. Every role checkout must be on one commit
+#   or the run is refused. The trial directory gains roles/<role>/env.json, role-topology.json, role-gates.json
+#   (role_commits_equal, guest_steal, clocks_close, and link_share under BENCH_TOPOLOGY=three-host-lan-1g; the
+#   per-host interface rates are always under network_traffic) and orchestrator-cost.json; result.json gains role_topology
+#   and transport_mode=network-h1 when the load generator is remote. A failed gate lowers claim_scope to
+#   descriptive_only and the script exits 1 after writing the artefacts. Supported with --driver wrk, cleartext,
+#   --claim-scope exploratory. Details: tools/bench/lib/role-hosts.sh, scenarios/entity-read-by-id/README.md.
+#
+# Kernel-version axis arm: [--target-arm <target_id>] (BENCH_TARGET_ARM; unset = the runner builds and launches its
+#   own target). Launches the arm declared in runtime/drivers/kernel-version-axis-arms.json through the
+#   EXTERNAL_START_CMD of runtime/drivers/env/<target_id>.env: the arm's staged jar, JDK and port. The port is never
+#   relocated (a listener on it is refused), the live process is checked by
+#   tools/verify-kernel-version-axis-identity.sh before warmup (arm-identity.txt), and result.json gains target.arm.
+#   Not available with --target-build native, --backend-mode locality-aware, TLS or BENCHMARK_ALLOW_EXTERNAL_TARGET=1.
+#
+# Boot verification against this runner's database: [--boot-verify-only "<selector> ..."]
+#   Runs the role preflight, database start, seed and seed check, then scripts/verify-kernel-version-axis-boot.sh
+#   with the selectors against the same JDBC URL the measured arm gets. Writes boot-verify.log and boot-logs/, exits
+#   with the verifier's code. No measurement and no result.json.
+#
+# Lab contracts: --contract fixed_contract_lab_* takes threads, connections, warmup, duration and endpoint from
+#   scenarios/entity-read-by-id/scenario.json. It requires --claim-scope exploratory, the contract's profile and
+#   BENCH_TOPOLOGY, and all three role hosts; explicit --threads, --connections, --warmup and --duration are refused.
+#   result.json gains run_config.contract_id, run_config.track_id (BENCHMARK_TRACK_ID) and
+#   run_config.metadata.hardware_profile.
+#
+# CPU affinity on a guest: --cpu-affinity and --client-cpu-affinity take CPU ids of the host the process runs on
+#   (--client-cpu-affinity applies on the load-generator host when --loadgen-host is set). Inside a KVM guest
+#   these are guest CPUs. They are NOT equivalent to the same flags on bare metal: a guest CPU is not a fixed
+#   host CPU, the guest sees no SMT topology, so a guest cpuset can neither select physical cores nor keep two
+#   pins off one core, and it isolates nothing from host threads. The flags then only partition the guest's own
+#   vCPUs between processes in that guest. See docs/hardware-profiles.md -> lab-pve-vm-amd64.
+#
 # Orchestrates the entity-read-by-id E2E benchmark run:
 #   1. Validate claim-scope
 #   2. Start DB (Docker Compose)
@@ -41,6 +87,36 @@ RESOURCE_SAMPLER_LIB="${REPO_ROOT}/tools/bench/lib/resource-sampler.sh"
 OS_SAMPLER_LIB="${REPO_ROOT}/tools/bench/lib/os-sampler.sh"
 # shellcheck source=/dev/null
 [[ -f "$OS_SAMPLER_LIB" ]] && source "$OS_SAMPLER_LIB"
+ROLE_HOSTS_LIB="${REPO_ROOT}/tools/bench/lib/role-hosts.sh"
+if [[ ! -f "$ROLE_HOSTS_LIB" ]]; then
+  echo "ERROR: role hosts library not found: $ROLE_HOSTS_LIB" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "$ROLE_HOSTS_LIB"
+WRK_OUTPUT_LIB="${REPO_ROOT}/tools/bench/lib/wrk-output.sh"
+if [[ ! -f "$WRK_OUTPUT_LIB" ]]; then
+  echo "ERROR: wrk output library not found: $WRK_OUTPUT_LIB" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "$WRK_OUTPUT_LIB"
+
+# Values taken from the environment, before defaults: a lab contract fixes these
+# and refuses one that differs.
+ENV_THREADS="${THREADS:-}"
+ENV_CONNECTIONS="${CONNECTIONS:-}"
+ENV_WARMUP="${WARMUP:-}"
+ENV_ENDPOINT_PATH="${ENTITY_READ_ENDPOINT_PATH:-}"
+CLI_WINDOW_FLAGS=()
+TARGET_ARM="${BENCH_TARGET_ARM:-}"
+BOOT_VERIFY_ONLY=""
+BOOT_VERIFY_ONLY_SET=0
+LAB_CONTRACT=0
+ARM_ENV_FILE=""
+ARM_PID_FILE=""
+ARM_LOG_FILE=""
+ARM_PROVENANCE_JSON=""
 
 CLAIM_SCOPE="${CLAIM_SCOPE:-exploratory}"
 PROFILE="${PROFILE:-dev-laptop}"
@@ -86,6 +162,16 @@ TARGET_RUNTIME="${TARGET_RUNTIME:-auto}"
 TARGET_BUILD="${TARGET_BUILD:-jvm}"
 CPU_AFFINITY="${CPU_AFFINITY:-}"
 CLIENT_CPU_AFFINITY="${CLIENT_CPU_AFFINITY:-}"
+# Role hosts. Unset = the role runs on this host. Resolved after argument parsing
+# by bench_roles_configure (tools/bench/lib/role-hosts.sh).
+BENCH_SUT_HOST="${BENCH_SUT_HOST:-}"
+BENCH_DB_HOST="${BENCH_DB_HOST:-}"
+BENCH_LOADGEN_HOST="${BENCH_LOADGEN_HOST:-}"
+BENCH_ROLES_FILE="${BENCH_ROLES_FILE:-}"
+# Host part of the target URL and of the database URL. Both are the local host
+# unless a role parameter moves the other end of that path to another host.
+TARGET_HOST="localhost"
+DB_HOST_ADDR="localhost"
 PERF_STAT_REQUIRED="${BENCHMARK_REQUIRE_PERF_STAT:-0}"
 BACKEND_EVIDENCE_REQUIRED="${BENCHMARK_REQUIRE_BACKEND_EVIDENCE:-0}"
 ALLOW_EXTERNAL_DB="${BENCHMARK_ALLOW_EXTERNAL_DB:-0}"
@@ -127,6 +213,7 @@ H2LOAD_H2C_MAX_CONCURRENT_STREAMS="${H2LOAD_H2C_MAX_CONCURRENT_STREAMS:-10}"
 # identical to the pre-toggle behavior.
 TLS_ENABLED="${BENCHMARK_TLS_ENABLED:-0}"
 if [[ "$TLS_ENABLED" == "1" ]]; then TARGET_SCHEME="https"; CURL_INSECURE_OPT="-k"; else TARGET_SCHEME="http"; CURL_INSECURE_OPT=""; fi
+BASE_URL_FROM_ENV="${BASE_URL:-}"
 BASE_URL="${BASE_URL:-${TARGET_SCHEME}://localhost:${TARGET_PORT}}"
 # Endpoint path the load driver actually requests. Defaults to the aggregate read
 # (/api/v1/users) - byte-identical to the historical hard-coded behavior, so every
@@ -341,10 +428,12 @@ while [[ $# -gt 0 ]]; do
     --claim-scope) CLAIM_SCOPE="$2"; shift 2 ;;
     --profile) PROFILE="$2"; shift 2 ;;
     --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
-    --threads) THREADS="$2"; shift 2 ;;
-    --connections) CONNECTIONS="$2"; shift 2 ;;
-    --duration) DURATION_OVERRIDE="$2"; shift 2 ;;
-    --warmup) WARMUP="$2"; shift 2 ;;
+    --threads) THREADS="$2"; CLI_WINDOW_FLAGS+=(--threads); shift 2 ;;
+    --connections) CONNECTIONS="$2"; CLI_WINDOW_FLAGS+=(--connections); shift 2 ;;
+    --duration) DURATION_OVERRIDE="$2"; CLI_WINDOW_FLAGS+=(--duration); shift 2 ;;
+    --warmup) WARMUP="$2"; CLI_WINDOW_FLAGS+=(--warmup); shift 2 ;;
+    --target-arm) TARGET_ARM="${2:?--target-arm needs a target id}"; shift 2 ;;
+    --boot-verify-only) BOOT_VERIFY_ONLY="${2-}"; BOOT_VERIFY_ONLY_SET=1; shift 2 ;;
     --backend-mode) BACKEND_MODE="$2"; shift 2 ;;
     --driver) DRIVER="$2"; shift 2 ;;
     --h2load-axis) H2LOAD_AXIS="$2"; shift 2 ;;
@@ -352,12 +441,195 @@ while [[ $# -gt 0 ]]; do
     --target-build) TARGET_BUILD="$2"; shift 2 ;;
     --cpu-affinity) CPU_AFFINITY="$2"; shift 2 ;;
     --client-cpu-affinity) CLIENT_CPU_AFFINITY="$2"; shift 2 ;;
+    --sut-host) BENCH_SUT_HOST="$2"; shift 2 ;;
+    --db-host) BENCH_DB_HOST="$2"; shift 2 ;;
+    --loadgen-host) BENCH_LOADGEN_HOST="$2"; shift 2 ;;
+    --roles-file) BENCH_ROLES_FILE="$2"; shift 2 ;;
+    -h|--help) awk 'NR >= 4 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     --enable-jfr) ENABLE_JFR="true"; shift ;;
     --no-jfr) ENABLE_JFR="false"; shift ;;
     --jfr-settings) JFR_SETTINGS="$2"; shift 2 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
+
+# Lab contract: the window, the concurrency and the endpoint come from the
+# scenario's contract, so none of them can be given separately.
+if [[ "$CONTRACT_NAME" == fixed_contract_lab_* ]]; then
+  LAB_CONTRACT=1
+  SCENARIO_FILE="${REPO_ROOT}/scenarios/entity-read-by-id/scenario.json"
+  LAB_CONTRACT_JSON="$(jq -ce --arg id "$CONTRACT_NAME" '.fixed_contracts[$id] // empty' "$SCENARIO_FILE")" || {
+    echo "ERROR: contract '$CONTRACT_NAME' is not defined in $SCENARIO_FILE" >&2
+    exit 1
+  }
+  lab_field() { jq -r --arg f "$1" '.[$f] // empty' <<<"$LAB_CONTRACT_JSON" | tr -d '\r'; }
+  if [[ ${#CLI_WINDOW_FLAGS[@]} -gt 0 ]]; then
+    echo "ERROR: --contract $CONTRACT_NAME fixes threads, connections, warmup and duration; ${CLI_WINDOW_FLAGS[0]} is not allowed with it" >&2
+    exit 1
+  fi
+  LAB_THREADS="$(lab_field threads)"
+  LAB_CONNECTIONS="$(lab_field connections)"
+  LAB_WARMUP="$(lab_field warmup_seconds)s"
+  LAB_DURATION="$(lab_field duration_seconds)s"
+  LAB_ENDPOINT="$(lab_field endpoint)"
+  LAB_ENDPOINT="${LAB_ENDPOINT#* }"
+  for _pair in "THREADS:${ENV_THREADS}:${LAB_THREADS}" "CONNECTIONS:${ENV_CONNECTIONS}:${LAB_CONNECTIONS}" \
+               "WARMUP:${ENV_WARMUP}:${LAB_WARMUP}" "ENTITY_READ_ENDPOINT_PATH:${ENV_ENDPOINT_PATH}:${LAB_ENDPOINT}"; do
+    IFS=':' read -r _name _given _fixed <<<"$_pair"
+    if [[ -n "$_given" && "$_given" != "$_fixed" ]]; then
+      echo "ERROR: --contract $CONTRACT_NAME requires ${_name}=${_fixed} (got from the environment: ${_given})" >&2
+      exit 1
+    fi
+  done
+  THREADS="$LAB_THREADS"
+  CONNECTIONS="$LAB_CONNECTIONS"
+  WARMUP="$LAB_WARMUP"
+  DURATION_OVERRIDE="$LAB_DURATION"
+  ENTITY_READ_ENDPOINT_PATH="$LAB_ENDPOINT"
+  export WRK_REQUEST_PATH="$ENTITY_READ_ENDPOINT_PATH"
+  assert_contract_match "--profile" "$PROFILE" "$(lab_field required_profile)"
+  assert_contract_match "BENCH_TOPOLOGY" "${BENCH_TOPOLOGY:-}" "$(lab_field required_topology)"
+  assert_contract_match "--claim-scope" "$CLAIM_SCOPE" "exploratory"
+fi
+
+# Hardware-profile policy: the profile's direct-run claim scope and its topology
+# rule are checked before anything is built, started or captured.
+HARDWARE_PROFILE_POLICY_LIB="${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+if [[ ! -f "$HARDWARE_PROFILE_POLICY_LIB" ]]; then
+  echo "ERROR: hardware profile policy library not found: $HARDWARE_PROFILE_POLICY_LIB" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "$HARDWARE_PROFILE_POLICY_LIB"
+assert_claim_scope_allowed_for_profile "$PROFILE" "$CLAIM_SCOPE" || exit 1
+assert_topology_allowed_for_profile "$PROFILE" "${BENCH_TOPOLOGY:-}" || exit 1
+
+if [[ "$BOOT_VERIFY_ONLY_SET" == "1" ]]; then
+  if [[ -z "${BOOT_VERIFY_ONLY// }" ]]; then
+    echo "ERROR: --boot-verify-only needs at least one selector (arm letter, target id or declared leg)" >&2
+    exit 1
+  fi
+  if [[ -n "$TARGET_ARM" ]]; then
+    echo "ERROR: --boot-verify-only boots the arms named by its selectors; it cannot be combined with --target-arm" >&2
+    exit 1
+  fi
+fi
+
+# Kernel-version axis arm: the manifest fixes its port, jar and JDK.
+if [[ -n "$TARGET_ARM" ]]; then
+  if [[ "$TARGET_BUILD" == "native" ]]; then
+    echo "ERROR: --target-arm cannot be combined with --target-build native" >&2; exit 1
+  fi
+  if [[ "$BACKEND_MODE" == "locality-aware" ]]; then
+    echo "ERROR: --target-arm cannot be combined with --backend-mode locality-aware" >&2; exit 1
+  fi
+  if [[ "$TLS_ENABLED" == "1" ]]; then
+    echo "ERROR: --target-arm cannot be combined with TLS (BENCHMARK_TLS_ENABLED=1)" >&2; exit 1
+  fi
+  if [[ "$ALLOW_EXTERNAL_TARGET" == "1" ]]; then
+    echo "ERROR: --target-arm cannot be combined with BENCHMARK_ALLOW_EXTERNAL_TARGET=1: the runner starts the arm it measures" >&2; exit 1
+  fi
+  if [[ "$TARGET_RUNTIME" != "auto" && "$TARGET_RUNTIME" != "community" ]]; then
+    echo "ERROR: --target-arm is a Community arm; --target-runtime $TARGET_RUNTIME cannot be combined with it" >&2; exit 1
+  fi
+  if [[ -n "$BASE_URL_FROM_ENV" ]]; then
+    echo "ERROR: BASE_URL is set in the environment; with --target-arm the URL follows the arm's port. Unset BASE_URL." >&2; exit 1
+  fi
+  ARM_MANIFEST="${REPO_ROOT}/runtime/drivers/kernel-version-axis-arms.json"
+  ARM_JSON="$(jq -ce --arg id "$TARGET_ARM" '.arms[] | select(.target_id == $id)' "$ARM_MANIFEST")" || {
+    echo "ERROR: --target-arm '$TARGET_ARM' is not a target_id in $ARM_MANIFEST" >&2; exit 1
+  }
+  arm_json_field() { jq -r --arg f "$1" '.[$f]' <<<"$ARM_JSON" | tr -d '\r'; }
+  ARM_NAME="$(arm_json_field arm)"
+  ARM_JAR="$(arm_json_field staged_jar)"
+  ARM_JDK_HOME_VAR="$(arm_json_field jdk_home_var)"
+  TARGET_PORT="$(arm_json_field port)"
+  BASE_URL="${TARGET_SCHEME}://localhost:${TARGET_PORT}"
+  ARM_ENV_FILE="${REPO_ROOT}/runtime/drivers/env/${TARGET_ARM}.env"
+  [[ -f "$ARM_ENV_FILE" ]] || { echo "ERROR: --target-arm $TARGET_ARM: missing env file $ARM_ENV_FILE" >&2; exit 1; }
+  [[ -f "${REPO_ROOT}/${ARM_JAR}" ]] || { echo "ERROR: --target-arm $TARGET_ARM: missing staged jar ${ARM_JAR} (scripts/build-kernel-version-axis-jars.sh)" >&2; exit 1; }
+  command -v ss >/dev/null 2>&1 || { echo "ERROR: --target-arm requires 'ss' to check that the arm's port is free" >&2; exit 1; }
+  if [[ -n "$(ss -ltnH "sport = :${TARGET_PORT}" 2>/dev/null)" ]]; then
+    echo "ERROR: --target-arm $TARGET_ARM: port ${TARGET_PORT} already has a listener; an arm is never moved to another port" >&2; exit 1
+  fi
+  ARM_JAVA_HOME="${!ARM_JDK_HOME_VAR:-}"
+  if [[ -z "$ARM_JAVA_HOME" ]]; then
+    ARM_JAVA_HOME="$(set +u; set -a; source "$ARM_ENV_FILE" >/dev/null 2>&1; printf '%s' "$ARM_JAVA_HOME")"
+  fi
+  [[ -x "$ARM_JAVA_HOME/bin/java" ]] || { echo "ERROR: --target-arm $TARGET_ARM: no java at '${ARM_JAVA_HOME}/bin/java' (set ${ARM_JDK_HOME_VAR})" >&2; exit 1; }
+  export "${ARM_JDK_HOME_VAR}=${ARM_JAVA_HOME}"
+  # env.json, jcmd and every other JDK call of this run see the arm's JDK.
+  export JAVA_HOME="$ARM_JAVA_HOME" PATH="$ARM_JAVA_HOME/bin:$PATH"
+  ARM_PID_FILE="$(unset EXTERNAL_PID_FILE; set +u; source "$ARM_ENV_FILE" >/dev/null 2>&1; printf '%s' "$EXTERNAL_PID_FILE")"
+  [[ -n "$ARM_PID_FILE" ]] || { echo "ERROR: $ARM_ENV_FILE sets no EXTERNAL_PID_FILE" >&2; exit 1; }
+  ARM_LOG_FILE="/tmp/exeris-${TARGET_ARM}-${TARGET_PORT}.log"
+  # An arm gets no connection-acquisition timeout from the harness, as on the
+  # kernel-version-axis path that launches both arms of a leg.
+  unset EXERIS_DB_CONNECTION_TIMEOUT_MS
+fi
+
+# Role placement. With no role parameter set this resolves to "all local" and
+# changes nothing below. Otherwise the runner stays on the SUT host, and the
+# database and/or the load driver run on the named hosts.
+bench_roles_configure "$REPO_ROOT" || exit 1
+if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+  if [[ "$CLAIM_SCOPE" != "exploratory" ]]; then
+    echo "ERROR: a run with a role on another host is exploratory-only (got --claim-scope $CLAIM_SCOPE): no contract of this runner is defined for a network path between the roles." >&2
+    exit 1
+  fi
+  if [[ "$TLS_ENABLED" == "1" ]]; then
+    echo "ERROR: BENCHMARK_TLS_ENABLED=1 is not supported with a role on another host." >&2
+    exit 1
+  fi
+  if [[ "$DRIVER" != "wrk" ]]; then
+    echo "ERROR: a run with a role on another host supports --driver wrk only (got: $DRIVER)." >&2
+    exit 1
+  fi
+  if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+    if [[ "$PERF_STAT_REQUIRED" == "1" || "${BENCHMARK_CAPTURE_PERF_STAT:-0}" == "1" ]]; then
+      echo "ERROR: perf-stat capture wraps the local load driver and is not supported with --loadgen-host." >&2
+      exit 1
+    fi
+    if [[ -n "$BASE_URL_FROM_ENV" ]]; then
+      echo "ERROR: BASE_URL is set in the environment and --loadgen-host is set; the target URL is derived from --sut-host. Unset BASE_URL." >&2
+      exit 1
+    fi
+    if [[ "$ALLOW_EXTERNAL_TARGET" == "1" ]]; then
+      echo "ERROR: BENCHMARK_ALLOW_EXTERNAL_TARGET=1 is not supported with --loadgen-host: the runner must start the target it measures." >&2
+      exit 1
+    fi
+    TARGET_HOST="$BENCH_ROLE_SUT_ADDR"
+    BASE_URL="${TARGET_SCHEME}://${TARGET_HOST}:${TARGET_PORT}"
+  fi
+  if [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]]; then
+    if [[ "$DB_PORT" != "5432" ]]; then
+      echo "ERROR: --db-host runs PostgreSQL with host networking on port 5432; DB_PORT=$DB_PORT cannot be honoured." >&2
+      exit 1
+    fi
+    if [[ "$ALLOW_EXTERNAL_DB" == "1" ]]; then
+      echo "ERROR: BENCHMARK_ALLOW_EXTERNAL_DB=1 is not supported with --db-host: the database role is started from its checkout." >&2
+      exit 1
+    fi
+    # The pgjdbc normalisation is mandatory on this path; only the URL host changes.
+    for _pgjdbc_key in preferQueryMode prepareThreshold defaultRowFetchSize adaptiveFetch; do
+      if [[ -n "${BENCH_PGJDBC_FAIR_PARAMS:-}" && "&${BENCH_PGJDBC_FAIR_PARAMS}" != *"&${_pgjdbc_key}="* ]]; then
+        echo "ERROR: BENCH_PGJDBC_FAIR_PARAMS omits '${_pgjdbc_key}'; with --db-host the four pgjdbc parameters (preferQueryMode, prepareThreshold, defaultRowFetchSize, adaptiveFetch) are mandatory." >&2
+        exit 1
+      fi
+    done
+    if [[ -n "${BENCH_DB_CPUSET:-}" || "${BENCH_DB_TUNED:-0}" == "1" ]]; then
+      echo "NOTE: [roles] BENCH_DB_CPUSET / the tuned override's container cpuset is not applied on the database host; the difference from the tuned-PG baseline is recorded in role-topology.json."
+    fi
+    DB_HOST_ADDR="$BENCH_ROLE_DB_ADDR"
+    # Host networking on the database host: a published bridge port would put a
+    # NAT/userland forwarder in the query path.
+    DB_COMPOSE_HOSTNET_OVERRIDE="runtime/compose/entity-read-by-id-db.host-net.yml"
+    BACKEND_NETWORK_MODE="host"
+    export PGHOST="$DB_HOST_ADDR" PGPORT="$DB_PORT"
+  fi
+  # No proxy for any HTTP client the runner itself starts (readiness, preflight).
+  export NO_PROXY="*" no_proxy="*"
+fi
 
 case "$BACKEND_MODE" in
   default-vt|locality-aware)
@@ -479,6 +751,18 @@ case "$DRIVER" in
     ;;
 esac
 
+if [[ "$LAB_CONTRACT" == "1" ]]; then
+  if [[ "$BENCH_ROLE_DB_REMOTE" != "1" || "$BENCH_ROLE_LOADGEN_REMOTE" != "1" || -z "${BENCH_SUT_HOST:-}" ]]; then
+    echo "ERROR: --contract $CONTRACT_NAME requires all three role hosts: --sut-host, --db-host and --loadgen-host (or --roles-file)" >&2
+    exit 1
+  fi
+fi
+
+# A load driver on another host reaches the target over the network, not loopback.
+if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+  TRANSPORT_MODE="network-h1"
+fi
+
 if [[ "$BACKEND_MODE" == "locality-aware" ]] && [[ "$TARGET_RUNTIME" == "spring" || "$TARGET_RUNTIME" == "spring-runtime-on-exeris" || "$TARGET_RUNTIME" == "quarkus" ]]; then
   echo "ERROR: --backend-mode locality-aware is Exeris-only and cannot be combined with --target-runtime $TARGET_RUNTIME" >&2
   exit 1
@@ -505,7 +789,7 @@ if [[ -n "$CPU_AFFINITY" ]] && ! command -v taskset >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ -n "$CLIENT_CPU_AFFINITY" ]] && ! command -v taskset >/dev/null 2>&1; then
+if [[ -n "$CLIENT_CPU_AFFINITY" && "$BENCH_ROLE_LOADGEN_REMOTE" != "1" ]] && ! command -v taskset >/dev/null 2>&1; then
   echo "ERROR: --client-cpu-affinity requires taskset command" >&2
   exit 1
 fi
@@ -554,7 +838,7 @@ if [[ -n "$DURATION_OVERRIDE" ]]; then
   require_duration_seconds "--duration" "$DURATION_OVERRIDE"
 fi
 
-if [[ -n "$CONTRACT_NAME" ]]; then
+if [[ -n "$CONTRACT_NAME" && "$LAB_CONTRACT" == "0" ]]; then
   case "$CONTRACT_NAME" in
     fixed_contract_v1|fixed_contract_backend_mode_h1_v1)
       ;;
@@ -622,7 +906,7 @@ if [[ -n "$DURATION_OVERRIDE" ]]; then
   DURATION="$DURATION_OVERRIDE"
 fi
 
-if [[ -n "$CONTRACT_NAME" ]]; then
+if [[ -n "$CONTRACT_NAME" && "$LAB_CONTRACT" == "0" ]]; then
   assert_contract_match "duration" "$DURATION" "${CONTRACT_FIXED_DURATION_SECONDS}s"
 fi
 
@@ -711,15 +995,47 @@ if [[ "$TLS_ENABLED" == "1" ]] && [[ "$TARGET_RUNTIME_EFFECTIVE" == "spring-runt
   echo "ERROR: BENCHMARK_TLS_ENABLED=1 is not supported for spring-runtime-on-exeris (H1-plaintext only; the target ignores the TLS env). Unset BENCHMARK_TLS_ENABLED for this target." >&2
   exit 1
 fi
+if [[ -n "$TARGET_ARM" ]]; then
+  TARGET_APP_NAME="$TARGET_ARM"
+fi
 TARGET_PID_FILE="/tmp/${TARGET_APP_NAME}-benchmark.pid"
+if [[ -n "$TARGET_ARM" ]]; then
+  # The arm's own pid file, so the campaign's stop commands find the process too.
+  TARGET_PID_FILE="$ARM_PID_FILE"
+fi
 
 DURATION_SECONDS="${DURATION%s}"
 WARMUP_SECONDS="${WARMUP%s}"
 
+# Role preflight: reach every role host, compare the checkouts' commits and
+# check the tools each role needs. A refusal here leaves no trial directory.
+if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+  trap bench_roles_cleanup EXIT
+  bench_roles_preflight "$REPO_ROOT" "$CLIENT_CPU_AFFINITY" || exit 1
+  STRICT_CHECKOUTS=0
+  if [[ "$CLAIM_SCOPE" == "comparison-eligible" ]] \
+     || [[ "$CONTRACT_NAME" == fixed_contract_lab_* && "$CONTRACT_NAME" != *_debug ]]; then
+    STRICT_CHECKOUTS=1
+  fi
+  bench_roles_check_checkouts "$STRICT_CHECKOUTS" || exit 1
+  if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+    bench_roles_loadgen_assert_script "$REPO_ROOT" "$SCENARIO_DIR/wrk.lua" || exit 1
+  fi
+fi
+
 mkdir -p "$OUTPUT_DIR"
 TARGET_APP_LOG="$OUTPUT_DIR/target-app.log"
+if [[ -n "$TARGET_ARM" ]]; then
+  # The arm's start command logs under /tmp; cleanup copies it to target-app.log.
+  TARGET_APP_LOG="$ARM_LOG_FILE"
+fi
 
 resolve_db_launcher() {
+  if [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]]; then
+    # The database role runs on its own host; nothing is launched locally.
+    DB_LAUNCH_MODE="role-host"
+    return 0
+  fi
   if docker compose version >/dev/null 2>&1; then
     COMPOSE_BIN="docker compose"
     DB_LAUNCH_MODE="compose"
@@ -749,6 +1065,14 @@ compose_db() {
 }
 
 start_db() {
+  if [[ "$DB_LAUNCH_MODE" == "role-host" ]]; then
+    echo "[step 2/9] Starting benchmark DB on the database host ${BENCH_ROLE_DB_DEST} (${DB_HOST_ADDR}:${DB_PORT}, runtime ${BENCH_DB_RUNTIME})"
+    bench_roles_db_start "$DB_COMPOSE_FILE" "$DB_COMPOSE_HOSTNET_OVERRIDE" \
+      "runtime/compose/entity-read-by-id-init.sql" "$DB_INIT_SQL_FILE"
+    DB_MANAGED=1
+    bench_roles_db_assert_host_network || exit 1
+    return 0
+  fi
   if db_accepting_connections; then
     if [[ "$ALLOW_EXTERNAL_DB" == "1" ]]; then
       echo "[step 2/9] Reusing already-running local benchmark DB on localhost:$DB_PORT"
@@ -806,7 +1130,7 @@ start_db() {
 
 db_accepting_connections() {
   if command -v psql >/dev/null 2>&1; then
-    PGPASSWORD=benchmark psql -h localhost -p "$DB_PORT" -U benchmark -d benchmark_db -c 'SELECT 1' >/dev/null 2>&1
+    PGPASSWORD=benchmark psql -h "$DB_HOST_ADDR" -p "$DB_PORT" -U benchmark -d benchmark_db -c 'SELECT 1' >/dev/null 2>&1
     return $?
   fi
 
@@ -829,7 +1153,7 @@ apply_seed_sql() {
   fi
 
   if command -v psql >/dev/null 2>&1; then
-    PGHOST=localhost PGPORT="$DB_PORT" PGUSER=benchmark \
+    PGHOST="$DB_HOST_ADDR" PGPORT="$DB_PORT" PGUSER=benchmark \
     PGDATABASE=benchmark_db PGPASSWORD=benchmark \
     bash "$seed_apply"
     return 0
@@ -841,7 +1165,7 @@ apply_seed_sql() {
 
 query_seed_user_count() {
   if command -v psql >/dev/null 2>&1; then
-    PGPASSWORD=benchmark psql -h localhost -p "$DB_PORT" -U benchmark -d benchmark_db -t -A -c "SELECT COUNT(*) FROM users"
+    PGPASSWORD=benchmark psql -h "$DB_HOST_ADDR" -p "$DB_PORT" -U benchmark -d benchmark_db -t -A -c "SELECT COUNT(*) FROM users"
     return 0
   fi
 
@@ -892,7 +1216,9 @@ verify_seed_fallback() {
 }
 
 is_db_healthy() {
-  if [[ "$DB_LAUNCH_MODE" == "compose" ]]; then
+  if [[ "$DB_LAUNCH_MODE" == "role-host" ]]; then
+    bench_roles_db_healthy && db_accepting_connections
+  elif [[ "$DB_LAUNCH_MODE" == "compose" ]]; then
     compose_db ps | grep -q "healthy"
   elif [[ "$DB_LAUNCH_MODE" == "external" ]]; then
     db_accepting_connections || port_reachable "$DB_PORT"
@@ -906,7 +1232,9 @@ stop_db() {
     return 0
   fi
 
-  if [[ "$DB_LAUNCH_MODE" == "compose" ]]; then
+  if [[ "$DB_LAUNCH_MODE" == "role-host" ]]; then
+    bench_roles_db_stop "$DB_COMPOSE_FILE" "$DB_COMPOSE_HOSTNET_OVERRIDE"
+  elif [[ "$DB_LAUNCH_MODE" == "compose" ]]; then
     compose_db down --remove-orphans >/dev/null 2>&1 || true
   else
     docker rm -f "$DB_CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -945,6 +1273,86 @@ wait_for_target() {
     sleep 1
   done
   return 1
+}
+
+pgjdbc_fair_params() {
+  printf '%s' "${BENCH_PGJDBC_FAIR_PARAMS:-preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false}"
+}
+
+# Starts the arm with its env file's own EXTERNAL_START_CMD, in a subshell that
+# exports what every arm gets identically. The process is not a child of this
+# shell; it is tracked through the env file's pid file.
+launch_target_arm() {
+  local fair
+  fair="$(pgjdbc_fair_params)"
+  echo "[step 6/9] Starting kernel-version axis arm ${ARM_NAME} (${TARGET_ARM}) on port ${TARGET_PORT}, JDK ${ARM_JAVA_HOME}"
+  echo "[step 6/9] pgjdbc fairness params (identical on every arm): ${fair}"
+  if [[ -n "$(ss -ltnH "sport = :${TARGET_PORT}" 2>/dev/null)" ]]; then
+    echo "ERROR: port ${TARGET_PORT} has a listener; an arm is never moved to another port" >&2
+    exit 1
+  fi
+  rm -f "$ARM_PID_FILE"
+  (
+    export EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${fair}"
+    export EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark
+    export EXERIS_DB_POOL_MIN_SIZE EXERIS_DB_POOL_MAX_SIZE
+    export SERVER_CPU_AFFINITY="$CPU_AFFINITY"
+    if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+      export EXERIS_HTTP_BIND_HOST="${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST}"
+    fi
+    unset EXERIS_DB_CONNECTION_TIMEOUT_MS EXTERNAL_PID_FILE
+    set -a
+    # shellcheck source=/dev/null
+    source "$ARM_ENV_FILE" >/dev/null 2>&1
+    set +a
+    eval "$EXTERNAL_START_CMD"
+  )
+  TARGET_APP_PID="$(cat "$ARM_PID_FILE" 2>/dev/null || true)"
+  if [[ -z "$TARGET_APP_PID" ]]; then
+    echo "ERROR: the start command of $ARM_ENV_FILE wrote no pid to $ARM_PID_FILE" >&2
+    exit 1
+  fi
+  TARGET_APP_STARTED=1
+  mark_run_phase launch
+}
+
+# Checks the live process against the manifest and records what it runs with.
+verify_and_record_target_arm() {
+  local identity="$OUTPUT_DIR/arm-identity.txt"
+  if ! "$REPO_ROOT/tools/verify-kernel-version-axis-identity.sh" "$TARGET_ARM" "$TARGET_PORT" > "$identity" 2>&1; then
+    cat "$identity" >&2
+    echo "ERROR: the live process on port $TARGET_PORT is not arm $TARGET_ARM; see $identity" >&2
+    exit 1
+  fi
+  local jvm_flags jdk_version jdbc_params jar_sha
+  jvm_flags="$(tr '\0' '\n' < "/proc/$TARGET_APP_PID/cmdline" \
+    | awk 'NR == 1 { next } $0 == "-jar" { exit } { print }' | jq -R . | jq -cs .)"
+  jdk_version="$("/proc/$TARGET_APP_PID/exe" -XshowSettings:properties -version 2>&1 \
+    | awk -F' = ' '/java\.runtime\.version/ { print $2; exit }')"
+  jdbc_params="$(tr '\0' '\n' < "/proc/$TARGET_APP_PID/environ" \
+    | awk '/^EXERIS_DB_JDBC_URL=/ { i = index($0, "?"); if (i) print substr($0, i + 1); exit }')"
+  jar_sha="$(sha256sum "$REPO_ROOT/$ARM_JAR" | awk '{print $1}')"
+  if [[ -z "$jdk_version" || -z "$jdbc_params" ]]; then
+    echo "ERROR: could not read the JDK version or the JDBC parameters of the running arm (pid $TARGET_APP_PID)" >&2
+    exit 1
+  fi
+  ARM_PROVENANCE_JSON="$(jq -c \
+    --arg sha "$jar_sha" --arg jdk "$jdk_version" --arg jdbc "$jdbc_params" --argjson flags "$jvm_flags" \
+    '{target_id, arm, staged_jar, staged_jar_sha256: $sha, kernel_group_id, kernel_version,
+      jdk_version: $jdk, jvm_flags: $flags, jdbc_params: $jdbc}' <<<"$ARM_JSON")"
+  echo "[step 6/9] Arm identity verified -> $identity"
+}
+
+stop_target_arm() {
+  local i
+  kill "$TARGET_APP_PID" >/dev/null 2>&1 || true
+  # Not a child of this shell, so `wait` would return at once.
+  for i in $(seq 1 60); do
+    kill -0 "$TARGET_APP_PID" >/dev/null 2>&1 || return 0
+    sleep 0.5
+  done
+  echo "WARN: arm pid $TARGET_APP_PID still alive after 30 s; sending SIGKILL" >&2
+  kill -9 "$TARGET_APP_PID" >/dev/null 2>&1 || true
 }
 
 resolve_target_artifact() {
@@ -1054,12 +1462,23 @@ cleanup() {
   fi
   if [[ "$target_alive_at_teardown" -eq 1 ]]; then
     echo "[cleanup] Stopping benchmark target app (pid=$TARGET_APP_PID)..."
-    kill "$TARGET_APP_PID" >/dev/null 2>&1 || true
-    wait "$TARGET_APP_PID" 2>/dev/null || true
+    if [[ -n "$TARGET_ARM" ]]; then
+      stop_target_arm
+    else
+      kill "$TARGET_APP_PID" >/dev/null 2>&1 || true
+      wait "$TARGET_APP_PID" 2>/dev/null || true
+    fi
   fi
-  rm -f "$TARGET_PID_FILE"
+  if [[ -n "$TARGET_ARM" && "$TARGET_APP_STARTED" -eq 1 && -f "$ARM_LOG_FILE" ]]; then
+    cp "$ARM_LOG_FILE" "$OUTPUT_DIR/target-app.log" 2>/dev/null || true
+  fi
+  # An arm's pid file is removed only for a process this run started.
+  if [[ -z "$TARGET_ARM" || "$TARGET_APP_STARTED" -eq 1 ]]; then
+    rm -f "$TARGET_PID_FILE"
+  fi
   echo "[cleanup] Stopping benchmark DB..."
   stop_db
+  bench_roles_cleanup
   trap - EXIT
   exit "$exit_code"
 }
@@ -1069,6 +1488,12 @@ trap cleanup EXIT
 mark_run_phase setup
 
 echo "[entity-read-by-id] claim_scope=$CLAIM_SCOPE profile=$PROFILE driver=$DRIVER transport=$TRANSPORT_MODE duration=$DURATION warmup=$WARMUP threads=$THREADS connections=$CONNECTIONS target_runtime=$TARGET_RUNTIME target_build=$TARGET_BUILD effective_runtime=$TARGET_RUNTIME_EFFECTIVE target_app=$TARGET_APP_NAME skip_target_build=$SKIP_TARGET_BUILD db_pool_min=$EXERIS_DB_POOL_MIN_SIZE db_pool_max=$EXERIS_DB_POOL_MAX_SIZE db_conn_timeout_ms=${EXERIS_DB_CONNECTION_TIMEOUT_MS:-<default>} output=$OUTPUT_DIR"
+if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+  echo "[entity-read-by-id] roles: topology=${BENCH_TOPOLOGY:-<not recorded>} sut=local(${BENCH_ROLE_HOSTNAME[sut]}) target_url=$BASE_URL db=$([[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && echo "${BENCH_ROLE_DB_DEST}(${DB_HOST_ADDR}:${DB_PORT})" || echo local) loadgen=$([[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]] && echo "${BENCH_ROLE_LOADGEN_DEST}" || echo local) commit=${BENCH_ROLE_COMMIT[sut]}"
+  if [[ -n "$CPU_AFFINITY" || -n "$CLIENT_CPU_AFFINITY" ]]; then
+    echo "NOTE: [roles] --cpu-affinity/--client-cpu-affinity select CPUs of the host each process runs on. On a guest these are guest CPUs, not host CPUs, and isolate no core; recorded as such in role-topology.json."
+  fi
+fi
 
 # Step 2: Start DB
 echo "[step 2/9] Starting benchmark DB..."
@@ -1098,6 +1523,22 @@ else
   verify_seed_fallback
 fi
 
+if [[ "$BOOT_VERIFY_ONLY_SET" == "1" ]]; then
+  read -r -a boot_selectors <<<"$BOOT_VERIFY_ONLY"
+  echo "[boot-verify] Verifying ${boot_selectors[*]} against ${DB_HOST_ADDR}:${DB_PORT} (no measurement follows)"
+  set +e
+  EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?$(pgjdbc_fair_params)" \
+  EXERIS_DB_USERNAME=benchmark \
+  EXERIS_DB_PASSWORD=benchmark \
+  LOG_DIR="$OUTPUT_DIR/boot-logs" \
+    ./scripts/verify-kernel-version-axis-boot.sh "${boot_selectors[@]}" > "$OUTPUT_DIR/boot-verify.log" 2>&1
+  boot_rc=$?
+  set -e
+  tail -n 6 "$OUTPUT_DIR/boot-verify.log"
+  echo "[boot-verify] exit=$boot_rc -> $OUTPUT_DIR/boot-verify.log"
+  exit "$boot_rc"
+fi
+
 BENCH_SCENARIO_DIAGNOSTICS_DIR="$OUTPUT_DIR/db-diagnostics"
 mkdir -p "$BENCH_SCENARIO_DIAGNOSTICS_DIR"
 echo "[diag] Capturing PostgreSQL diagnostics..."
@@ -1112,21 +1553,31 @@ bash "$CAPTURE_DB_DIAGNOSTICS_SCRIPT"
 
 # Step 5: Capture env
 echo "[step 5/9] Capturing environment..."
-./scripts/capture-env.sh --profile "$PROFILE" --tool "$TOOL_NAME" > "$OUTPUT_DIR/env.json"
+if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+  # One capture per role host: this host as the SUT, then every role on another
+  # host from its own checkout, collected under roles/<role>/env.json.
+  ./scripts/capture-env.sh --profile "$PROFILE" --tool "$TOOL_NAME" --role sut > "$OUTPUT_DIR/env.json"
+  bench_roles_capture_envs "$OUTPUT_DIR" "$PROFILE" "$TOOL_NAME"
+  echo "[step 5/9] Role env captures: $(cd "$OUTPUT_DIR" && ls roles/*/env.json | paste -sd' ' -)"
+  echo "[step 5/9] Measuring clock offsets between the role hosts..."
+  bench_roles_measure_clocks 5
+else
+  ./scripts/capture-env.sh --profile "$PROFILE" --tool "$TOOL_NAME" > "$OUTPUT_DIR/env.json"
+fi
 
 # Step 6: Warmup
 echo "[step 6/9] Ensuring benchmark target app is available..."
-if [[ "$ALLOW_EXTERNAL_TARGET" != "1" ]]; then
+if [[ -z "$TARGET_ARM" && "$ALLOW_EXTERNAL_TARGET" != "1" ]]; then
   stop_stale_local_target_if_any
   if bench_port_reachable "$TARGET_PORT"; then
     requested_target_port="$TARGET_PORT"
     TARGET_PORT="$(bench_find_available_local_port "$TARGET_PORT")"
-    BASE_URL="${TARGET_SCHEME}://localhost:${TARGET_PORT}"
+    BASE_URL="${TARGET_SCHEME}://${TARGET_HOST}:${TARGET_PORT}"
     echo "[step 6/9] WARN: localhost:$requested_target_port is occupied and external target reuse is disabled; using managed target on localhost:$TARGET_PORT"
   fi
 fi
 
-if target_reachable; then
+if [[ -z "$TARGET_ARM" ]] && target_reachable; then
   if [[ "$ALLOW_EXTERNAL_TARGET" != "1" ]]; then
     echo "ERROR: benchmark target already reachable at $BASE_URL and BENCHMARK_ALLOW_EXTERNAL_TARGET is not 1" >&2
     echo "ERROR: external target is disallowed for backendMode integrity" >&2
@@ -1140,7 +1591,13 @@ if target_reachable; then
   echo "[step 6/9] WARN: Reusing externally managed target at $BASE_URL (BENCHMARK_ALLOW_EXTERNAL_TARGET=1); backend mode evidence cannot be guaranteed"
 fi
 
-if ! target_reachable; then
+if [[ -n "$TARGET_ARM" ]]; then
+  launch_target_arm
+fi
+
+# Never reached with an arm: a failed arm launch must not fall through to
+# building and starting the default target.
+if [[ -z "$TARGET_ARM" ]] && ! target_reachable; then
   artifact_found=0
   if resolve_target_artifact; then
     artifact_found=1
@@ -1245,23 +1702,31 @@ if ! target_reachable; then
   # prepared statements (prepareThreshold=1) + fetch-all (defaultRowFetchSize=0 -> unnamed
   # portal, no cursor) + adaptiveFetch OFF -> deterministic, identical query wire for both.
   # Overridable via BENCH_PGJDBC_FAIR_PARAMS.
-  _pgjdbc_fair="${BENCH_PGJDBC_FAIR_PARAMS:-preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false}"
+  _pgjdbc_fair="$(pgjdbc_fair_params)"
   echo "[step 6/9] pgjdbc fairness params (identical on both arms): ${_pgjdbc_fair}"
   TARGET_CMD=(env \
     EXERIS_PORT="$TARGET_PORT" \
     EXERIS_HTTP_PORT="$TARGET_PORT" \
-    EXERIS_DB_JDBC_URL="jdbc:postgresql://localhost:$DB_PORT/benchmark_db?${_pgjdbc_fair}" \
+    EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${_pgjdbc_fair}" \
     EXERIS_DB_USERNAME=benchmark \
     EXERIS_DB_PASSWORD=benchmark \
     EXERIS_DB_POOL_MIN_SIZE="$EXERIS_DB_POOL_MIN_SIZE" \
     EXERIS_DB_POOL_MAX_SIZE="$EXERIS_DB_POOL_MAX_SIZE" \
-    SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:$DB_PORT/benchmark_db?${_pgjdbc_fair}" \
+    SPRING_DATASOURCE_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${_pgjdbc_fair}" \
     SPRING_DATASOURCE_USERNAME=benchmark \
     SPRING_DATASOURCE_PASSWORD=benchmark \
     SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE="$EXERIS_DB_POOL_MIN_SIZE" \
     SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE="$EXERIS_DB_POOL_MAX_SIZE" \
     QUARKUS_DATASOURCE_JDBC_MIN_SIZE="$EXERIS_DB_POOL_MIN_SIZE" \
     QUARKUS_DATASOURCE_JDBC_MAX_SIZE="$EXERIS_DB_POOL_MAX_SIZE")
+
+  # A load driver on another host reaches the target at its LAN address. The
+  # community target binds loopback unless EXERIS_HTTP_BIND_HOST says otherwise,
+  # so bind exactly the address the driver is given (an explicit value wins).
+  if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+    TARGET_CMD+=("EXERIS_HTTP_BIND_HOST=${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST}")
+    echo "[step 6/9] Target bind host: ${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST} (reached by the load generator at $BASE_URL)"
+  fi
 
   # TLS: when enabled, force the kernel/Spring TLS switches on the launched target.
   # The cert/key paths (EXERIS_TRANSPORT_CERT_PATH/KEY_PATH) are inherited from the
@@ -1379,6 +1844,10 @@ if ! wait_for_target; then
   exit 1
 fi
 
+if [[ -n "$TARGET_ARM" ]]; then
+  verify_and_record_target_arm
+fi
+
 PREFLIGHT_BODY_FILE="$OUTPUT_DIR/preflight-users-aggregate.json"
 preflight_ok=0
 preflight_deadline=$(( SECONDS + ENTITY_READ_PREFLIGHT_READY_SECONDS ))
@@ -1446,7 +1915,12 @@ fi
 
 mark_run_phase warmup
 echo "[step 6/9] Warmup ($WARMUP, driver=$DRIVER)..."
-if [[ "$DRIVER" == "h2load" ]]; then
+if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+  # Same wrk invocation as below, run on the load-generator host from its checkout.
+  bench_role_ssh "$BENCH_ROLE_LOADGEN_DEST" "$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" \
+    wrk -t "$THREADS" -c "$CONNECTIONS" -d "$WARMUP" --script "$SCENARIO_DIR/wrk.lua" "$BASE_URL$ENTITY_READ_ENDPOINT_PATH")" > /dev/null \
+    || { echo "ERROR: warmup on ${BENCH_ROLE_LOADGEN_DEST} failed (exit $?); the target is not measured cold" >&2; exit 1; }
+elif [[ "$DRIVER" == "h2load" ]]; then
   h2load "${H2LOAD_FLAGS[@]}" -c "$CONNECTIONS" -t "$THREADS" -D "$WARMUP_SECONDS" "$BASE_URL$ENTITY_READ_ENDPOINT_PATH" > /dev/null 2>&1 || true
 else
   wrk -t "$THREADS" -c "$CONNECTIONS" -d "$WARMUP" --script "$SCENARIO_DIR/wrk.lua" "$BASE_URL$ENTITY_READ_ENDPOINT_PATH" > /dev/null || true
@@ -1550,9 +2024,27 @@ else
 
   # Pin the load driver to a cpuset disjoint from the target (--cpu-affinity) so the driver does not
   # steal the target's cores. Wrapping LOAD_CMD covers both the perf-stat and plain execution paths.
-  if [[ -n "$CLIENT_CPU_AFFINITY" ]]; then
+  if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+    # The driver runs on the load-generator host, in its checkout: wrk.lua and the
+    # request path (WRK_REQUEST_PATH) are resolved there, and --client-cpu-affinity
+    # is applied there. Its stdout comes back over SSH and is parsed below.
+    LOAD_REMOTE_CMD="$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" "${LOAD_CMD[@]}")"
+    LOAD_CMD=(ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$BENCH_ROLE_LOADGEN_DEST" "$LOAD_REMOTE_CMD")
+    echo "[step 7/9] Load driver on ${BENCH_ROLE_LOADGEN_DEST}: ${LOAD_REMOTE_CMD}"
+    bench_roles_loadgen_record "$SCENARIO_DIR/wrk.lua" "$TOOL_NAME"
+  elif [[ -n "$CLIENT_CPU_AFFINITY" ]]; then
     echo "[step 7/9] Pinning load driver via taskset: $CLIENT_CPU_AFFINITY (keep disjoint from target $CPU_AFFINITY)"
     LOAD_CMD=(taskset -c "$CLIENT_CPU_AFFINITY" "${LOAD_CMD[@]}")
+  fi
+
+  if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+    # Gate input and runner-cost bracket. The /proc/stat reads on the role hosts
+    # sit outside the CPU snapshots, and the snapshots sit immediately around the
+    # driver call, so the runner cost covers the measurement window only.
+    bench_roles_sut_record
+    [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && bench_roles_db_record
+    bench_roles_steal_snapshot start
+    bench_roles_orchestrator_snapshot start "$$" "${TARGET_APP_PID:-}"
   fi
 
   if [[ "$PERF_STAT_REQUIRED" == "1" || "${BENCHMARK_CAPTURE_PERF_STAT:-0}" == "1" ]]; then
@@ -1588,6 +2080,10 @@ else
     fi
   else
     LOAD_OUT=$("${LOAD_CMD[@]}" 2>&1)
+  fi
+  if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+    bench_roles_orchestrator_snapshot end "$$" "${TARGET_APP_PID:-}"
+    bench_roles_steal_snapshot end
   fi
   echo "$LOAD_OUT"
 fi
@@ -1968,9 +2464,45 @@ cat > "$RESULT_FILE" <<EOF
 }
 EOF
 
+if [[ -n "$TARGET_ARM" || "$LAB_CONTRACT" == "1" ]]; then
+  result_tmp="$(mktemp)"
+  jq --argjson arm "${ARM_PROVENANCE_JSON:-null}" \
+     --arg contract_id "$([[ "$LAB_CONTRACT" == "1" ]] && echo "$CONTRACT_NAME")" \
+     --arg track_id "${BENCHMARK_TRACK_ID:-}" \
+     --arg profile "$PROFILE" \
+     'if $arm != null then .target.version = $arm.target_id | .target.arm = $arm else . end
+      | if $contract_id != "" then
+          .run_config.contract_id = $contract_id
+          | .run_config.metadata.hardware_profile = $profile
+          | (if $track_id != "" then .run_config.track_id = $track_id else . end)
+        else . end' "$RESULT_FILE" > "$result_tmp"
+  mv "$result_tmp" "$RESULT_FILE"
+fi
+
+if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
+  # Role placement, the three gates and the runner's own CPU cost on the SUT
+  # host. The result carries role_topology; a failed gate lowers its claim_scope.
+  ROLE_TOPOLOGY_FILE="$OUTPUT_DIR/role-topology.json"
+  ROLE_GATES_FILE="$OUTPUT_DIR/role-gates.json"
+  ORCHESTRATOR_COST_FILE="$OUTPUT_DIR/orchestrator-cost.json"
+  bench_roles_write_orchestrator_cost "$ORCHESTRATOR_COST_FILE" "${TARGET_APP_PID:-}"
+  bench_roles_write_gates "$ROLE_GATES_FILE"
+  bench_roles_write_topology "$ROLE_TOPOLOGY_FILE" "$OUTPUT_DIR" "runtime/compose/entity-read-by-id-db.tuned.yml" \
+    "$CPU_AFFINITY" "$CLIENT_CPU_AFFINITY" "$DB_PORT" "$TARGET_PORT"
+  bench_roles_merge_into_result "$RESULT_FILE" "$ROLE_TOPOLOGY_FILE" "$ROLE_GATES_FILE" "$OUTPUT_DIR"
+  # reproducibility-metadata.json carries the same lowered scope as the result.
+  [[ "$BENCH_ROLE_GATES_OVERALL" == "pass" ]] || RESULT_CLAIM_SCOPE="descriptive_only"
+  echo "[step 8/9] Role gates: $(jq -r '[.gates | to_entries[] | "\(.key)=\(.value.status)"] | join(" ")' "$ROLE_GATES_FILE") overall=$BENCH_ROLE_GATES_OVERALL -> $ROLE_GATES_FILE"
+  echo "[step 8/9] Runner CPU on the SUT host over the measurement window: $(jq -r 'if .status == "measured" then "\(.cpu_seconds) s over \(.window.wall_seconds) s = \(.share_of_host_cpu_pct) % of \(.host_logical_cpus) CPUs" else .status end' "$ORCHESTRATOR_COST_FILE") -> $ORCHESTRATOR_COST_FILE"
+fi
+
 REPRO_FILE="$OUTPUT_DIR/reproducibility-metadata.json"
 STEADY_STATE_FILE="$OUTPUT_DIR/steady-state-evidence.json"
 TOOL_VERSION_LINE="$("$TOOL_NAME" --version 2>&1 | head -1 || true)"
+if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+  # The driver that ran is the one on the load-generator host.
+  TOOL_VERSION_LINE="${BENCH_ROLE_EVIDENCE[loadgen_tool_version]:-}"
+fi
 if [[ -z "$TOOL_VERSION_LINE" ]]; then
   TOOL_VERSION_LINE="unknown"
 fi
@@ -2159,6 +2691,10 @@ fi
 
 if [[ -f "$RESOURCE_METRICS_JSON" ]]; then
   echo "Target resource usage (measurement window): $RESOURCE_METRICS_JSON"
+fi
+if [[ "$BENCH_ROLE_MODE" == "1" && "$BENCH_ROLE_GATES_OVERALL" != "pass" ]]; then
+  echo "ERROR: role gate failed ($(jq -r '[.gates | to_entries[] | select(.value.status != "pass") | .key] | join(", ")' "$ROLE_GATES_FILE")); the artefacts are kept in $OUTPUT_DIR with claim_scope=descriptive_only. See $ROLE_GATES_FILE." >&2
+  exit 1
 fi
 echo "Done. claim_scope=$CLAIM_SCOPE -> $RESULT_CLAIM_SCOPE | results in $OUTPUT_DIR"
 echo "Done. claim_scope=$CLAIM_SCOPE -- results in $OUTPUT_DIR"

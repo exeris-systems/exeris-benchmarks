@@ -136,6 +136,23 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Hardware-profile policy: the profile's direct-run claim scope and its topology
+# rule are checked before anything is built, started or captured.
+HARDWARE_PROFILE_POLICY_LIB="${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+if [[ ! -f "$HARDWARE_PROFILE_POLICY_LIB" ]]; then
+  echo "ERROR: hardware profile policy library not found: $HARDWARE_PROFILE_POLICY_LIB" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "$HARDWARE_PROFILE_POLICY_LIB"
+assert_claim_scope_allowed_for_profile "$PROFILE" "$CLAIM_SCOPE" || exit 1
+assert_topology_allowed_for_profile "$PROFILE" "${BENCH_TOPOLOGY:-}" || exit 1
+if hardware_profile_requires_topology "$PROFILE"; then
+  echo "ERROR: hardware profile '${PROFILE}' puts the three roles on three hosts (topology '${BENCH_TOPOLOGY}'), but this h2load runner runs target, database and driver on this host." >&2
+  echo "       Use scripts/run-entity-read-by-id.sh with the three role hosts, or the profile of this host." >&2
+  exit 1
+fi
+
 # Validate axis
 case "$AXIS" in
   h1|h2c) ;;

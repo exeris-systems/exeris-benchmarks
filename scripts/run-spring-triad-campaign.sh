@@ -30,6 +30,13 @@
 set -euo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# No pair of runtimes is compared under a profile with exploratory execution_class.
+# shellcheck source=/dev/null
+source tools/bench/lib/hardware-profile-policy.sh
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 CAMPAIGN_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 ROOT="results/raw/entity-read-by-id/${CAMPAIGN_TS}-spring-ladder-n3"
 mkdir -p "$ROOT"

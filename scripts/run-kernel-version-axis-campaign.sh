@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Kernel-version axis campaign: 0.10.2 vs 0.11.0 vs preview/0.11.0, run as a ladder of
-# single-variable legs declared in runtime/drivers/kernel-version-axis-arms.json.
+# Kernel-version axis campaign: 0.10.2 vs 0.11.0 vs the preview line, and mainline
+# 0.11.0 -> 0.12.0 -> 0.13.2, run as a ladder of single-variable legs declared in
+# runtime/drivers/kernel-version-axis-arms.json.
 #
 # THE GUARD THIS SCRIPT EXISTS FOR
 # The three kernel coordinates cannot share a JDK, so the arms are NOT freely comparable. Only the
@@ -14,6 +15,29 @@
 # 0.10.2 -> preview/0.11.0 into release delta, LTS cost, JDK delta, flag tax, recompile tax, and
 # the Valhalla + StructuredTaskScope delta.
 #
+# HARDWARE PROFILE
+# The profile comes from the environment: BENCHMARK_HARDWARE_PROFILE, else HARDWARE_PROFILE, else
+# perf-box-amd64. One campaign directory holds one profile. perf-box-amd64 writes to
+# results/raw/kernel-version-axis/<timestamp>-campaign; every other profile writes to
+# results/raw/kernel-version-axis/<profile>/<timestamp>-campaign, and an explicit --output-dir for
+# such a profile must carry the profile id as a path component. The profile is also recorded in
+# <output-dir>/campaign-hardware-profile.json, which scripts/summarize-kernel-version-axis.sh checks
+# against every step before it pools anything.
+#
+# The comparative stage runs only where scripts/run-comparative.sh accepts the profile: each selected
+# contract's required_profile in scenario.json must equal it. This is checked before anything boots.
+#
+# EXPLORATORY EXECUTION_CLASS PROFILES
+# A profile with a direct-run claim-scope ceiling (tools/bench/lib/hardware-profile-policy.sh) takes the
+# path in tools/bench/lib/axis-exploratory.sh: each arm of a step is measured by
+# scripts/run-entity-read-by-id.sh --target-arm, one arm running at a time, A/B then B/A, under the
+# lab contracts (fixed_contract_lab_*). Each step records exploratory-step.json; a leg step also writes
+# the four strict-gate files, and claim-status.json is comparison_eligible only when every gate passes.
+# That status covers within-profile leg deltas of this campaign, never a published claim. No
+# comparative-result.json is written. Stop rules end the campaign with campaign-stop.json and exit 3;
+# artefacts are copied off after every leg (scripts/pull-axis-campaign.sh).
+# Runbook: docs/lab-pve-campaign-runbook.md.
+#
 # Usage:
 #   scripts/run-kernel-version-axis-campaign.sh [options]
 #     --legs <a,b,...>          legs to run (default: all declared legs)
@@ -22,8 +46,24 @@
 #     --contracts <l,h>         which workload contracts to run: light, heavy, or both (default: both)
 #     --warmup-seconds <n>      override the contract's warmup (default: the contract's own)
 #     --measurement-seconds <n> override the contract's duration (default: the contract's own)
-#     --output-dir <path>       default results/raw/kernel-version-axis/<timestamp>-campaign
-#     --skip-boot-verify        run without re-verifying the arms (NOT for published results)
+#     --output-dir <path>       default results/raw/kernel-version-axis/<timestamp>-campaign, or
+#                               results/raw/kernel-version-axis/<profile>/<timestamp>-campaign for a
+#                               hardware profile other than perf-box-amd64
+#     --boot-verify-scope <s>   all = boot-verify every arm of the axis (default);
+#                               selected = only the arms of the legs being run, so the mainline
+#                               ladder (C->G, G->H, C->H) can run on a host that has JDK 25 only
+#     --skip-boot-verify        run without re-verifying the arms (NOT for published results);
+#                               under such a profile, debug contracts only
+#
+#   Exploratory execution_class profiles (refused under any other profile):
+#     --roles-file <file>       the three role hosts (or BENCH_ROLES_FILE); required.
+#                               BENCH_HOST_FACTS_FILE is required too.
+#     --single-arm <arm>        measure one arm instead of legs (endurance run, three-host-lan-1g)
+#     --copy-off wait|none      wait for the copy-off acknowledgement after every leg (default wait);
+#                               none with debug contracts only
+#   Under such a profile --warmup-seconds and --measurement-seconds are refused, the boot
+#   verification covers the selected arms only, legs are limited to JDK 25 arms without preview, and
+#   BENCH_TOPOLOGY defaults to single-host-vm-bridge (three-host-lan-1g: --single-arm and light only).
 
 set -euo pipefail
 
@@ -65,7 +105,14 @@ MEASUREMENT_SECONDS=""
 OUTPUT_DIR=""
 SKIP_BOOT_VERIFY=0
 LEGS_FILTER=""
-HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-perf-box-amd64}"
+BOOT_VERIFY_SCOPE="all"
+BOOT_VERIFY_SCOPE_EXPLICIT=""
+ROLES_FILE=""
+SINGLE_ARM=""
+COPY_OFF="wait"
+declare -a LAB_ONLY_FLAGS=()
+DEFAULT_HARDWARE_PROFILE="perf-box-amd64"
+HARDWARE_PROFILE="${BENCHMARK_HARDWARE_PROFILE:-${HARDWARE_PROFILE:-$DEFAULT_HARDWARE_PROFILE}}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -76,19 +123,66 @@ while [[ $# -gt 0 ]]; do
     --warmup-seconds)      WARMUP_SECONDS="$2"; shift 2 ;;
     --measurement-seconds) MEASUREMENT_SECONDS="$2"; shift 2 ;;
     --output-dir)          OUTPUT_DIR="$2"; shift 2 ;;
+    --boot-verify-scope)   BOOT_VERIFY_SCOPE="$2"; BOOT_VERIFY_SCOPE_EXPLICIT="$2"; shift 2 ;;
+    --roles-file)          ROLES_FILE="${2:?--roles-file needs a file}"; LAB_ONLY_FLAGS+=(--roles-file); shift 2 ;;
+    --single-arm)          SINGLE_ARM="${2:?--single-arm needs an arm}"; LAB_ONLY_FLAGS+=(--single-arm); shift 2 ;;
+    --copy-off)            COPY_OFF="${2:?--copy-off needs wait or none}"; LAB_ONLY_FLAGS+=(--copy-off); shift 2 ;;
     --skip-boot-verify)    SKIP_BOOT_VERIFY=1; shift ;;
-    -h|--help)             sed -n '1,30p' "$0"; exit 0 ;;
+    -h|--help)             sed -n '2,/^$/p' "$0" | sed '$d'; exit 0 ;;
     *) echo "ERROR: unknown option: $1" >&2; exit 2 ;;
   esac
 done
 
 [[ "$REPEATS" =~ ^[0-9]+$ && "$REPEATS" -gt 0 ]] || { echo "ERROR: --repeats must be a positive integer" >&2; exit 2; }
 [[ -f "$MANIFEST" ]] || { echo "ERROR: manifest not found: $MANIFEST" >&2; exit 2; }
+[[ "$BOOT_VERIFY_SCOPE" == "all" || "$BOOT_VERIFY_SCOPE" == "selected" ]] \
+  || { echo "ERROR: --boot-verify-scope must be 'all' or 'selected'" >&2; exit 2; }
 
-if [[ -z "$OUTPUT_DIR" ]]; then
-  OUTPUT_DIR="results/raw/kernel-version-axis/$(date -u +%Y%m%dT%H%M%SZ)-campaign"
+# The profile id becomes a path component and a metadata value, so it has to be a plain id.
+[[ "$HARDWARE_PROFILE" =~ ^[a-z0-9][a-z0-9-]*$ ]] \
+  || { echo "ERROR: hardware profile '${HARDWARE_PROFILE}' is not a profile id (see docs/hardware-profiles.md)" >&2; exit 2; }
+
+# A profile with a direct-run claim-scope ceiling runs the exploratory path; the flags of that path are refused
+# everywhere else.
+HARDWARE_PROFILE_POLICY_LIB="tools/bench/lib/hardware-profile-policy.sh"
+CLAIM_SCOPE_CEILING=""
+if [[ -f "$HARDWARE_PROFILE_POLICY_LIB" ]]; then
+  CLAIM_SCOPE_CEILING="$(bash -c 'source "$1"; hardware_profile_claim_scope_ceiling "$2"' _ "$HARDWARE_PROFILE_POLICY_LIB" "$HARDWARE_PROFILE")"
 fi
-mkdir -p "$OUTPUT_DIR"
+if [[ -z "$CLAIM_SCOPE_CEILING" && ${#LAB_ONLY_FLAGS[@]} -gt 0 ]]; then
+  echo "ERROR: ${LAB_ONLY_FLAGS[0]} applies to exploratory execution_class hardware profiles, not to '${HARDWARE_PROFILE}'" >&2
+  exit 2
+fi
+
+# One profile per campaign directory. perf-box-amd64 keeps the flat layout; any other profile gets
+# its own subtree, so two profiles' campaigns are never siblings under one parent that a glob or a
+# copy could sweep up together.
+if [[ -z "$OUTPUT_DIR" ]]; then
+  if [[ "$HARDWARE_PROFILE" == "$DEFAULT_HARDWARE_PROFILE" ]]; then
+    OUTPUT_DIR="results/raw/kernel-version-axis/$(date -u +%Y%m%dT%H%M%SZ)-campaign"
+  else
+    OUTPUT_DIR="results/raw/kernel-version-axis/${HARDWARE_PROFILE}/$(date -u +%Y%m%dT%H%M%SZ)-campaign"
+  fi
+elif [[ "$HARDWARE_PROFILE" != "$DEFAULT_HARDWARE_PROFILE" && "/${OUTPUT_DIR%/}/" != *"/${HARDWARE_PROFILE}/"* ]]; then
+  echo "ERROR: --output-dir '${OUTPUT_DIR}' does not name the hardware profile." >&2
+  echo "       Results of '${HARDWARE_PROFILE}' must sit under a path with '${HARDWARE_PROFILE}' as a component," >&2
+  echo "       e.g. results/raw/kernel-version-axis/${HARDWARE_PROFILE}/<name>." >&2
+  exit 2
+fi
+
+# A directory that already belongs to another profile is never reused: that is how one tree would
+# come to hold trials of two machines.
+PROFILE_MARKER="${OUTPUT_DIR%/}/campaign-hardware-profile.json"
+if [[ -f "$PROFILE_MARKER" ]]; then
+  _existing_profile="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("hardware_profile",""))' "$PROFILE_MARKER" 2>/dev/null || true)"
+  if [[ "$_existing_profile" != "$HARDWARE_PROFILE" ]]; then
+    echo "ERROR: ${OUTPUT_DIR} already holds a campaign of hardware profile '${_existing_profile:-unreadable}';" >&2
+    echo "       refusing to add '${HARDWARE_PROFILE}' trials to it. Use a different --output-dir." >&2
+    exit 2
+  fi
+fi
+# The exploratory path creates the directory only after its own refusals.
+[[ -n "$CLAIM_SCOPE_CEILING" ]] || mkdir -p "$OUTPUT_DIR"
 
 # The axis is exploratory and within-tier. It must never be written into the constrained tree or
 # carry a constrained contract - those are a different track with different eligibility rules.
@@ -230,11 +324,34 @@ stop_arm() {
   sleep 2
 }
 
+# Every arm the manifest declares, so an arm added to the axis is also stopped on exit.
+all_arms() {
+  python3 - "$MANIFEST" <<'PY'
+import json, sys
+for a in json.load(open(sys.argv[1]))["arms"]:
+    print(a["arm"])
+PY
+}
+
 stop_all_arms() {
   local arm
-  for arm in A B C-prime C D D-prime D-double-prime E; do stop_arm "$arm" 2>/dev/null || true; done
+  while read -r arm; do
+    [[ -n "$arm" ]] || continue
+    stop_arm "$arm" 2>/dev/null || true
+  done < <(all_arms)
 }
 trap stop_all_arms EXIT
+
+if [[ -n "$CLAIM_SCOPE_CEILING" ]]; then
+  trap - EXIT   # nothing is started yet
+  AXIS_LAB_LIB="tools/bench/lib/axis-exploratory.sh"
+  [[ -f "$AXIS_LAB_LIB" ]] || die "missing library: ${AXIS_LAB_LIB}"
+  log "kernel-version axis campaign, execution_class ${CLAIM_SCOPE_CEILING}, hardware profile ${HARDWARE_PROFILE}"
+  log "output    : ${OUTPUT_DIR}"
+  # shellcheck source=/dev/null
+  source "$AXIS_LAB_LIB"
+  axis_lab_main
+fi
 
 # --- entry conditions --------------------------------------------------------------------------
 log "kernel-version axis campaign"
@@ -246,23 +363,7 @@ done
 log "repeats   : ${REPEATS} per leg, each run A/B and B/A"
 log "hardware  : ${HARDWARE_PROFILE}"
 
-if [[ $SKIP_BOOT_VERIFY -eq 1 ]]; then
-  log "WARNING: boot verification skipped; these results are not publishable"
-  echo "boot_verify=skipped" > "${OUTPUT_DIR}/entry-conditions.txt"
-else
-  log "running boot verification (hard entry condition)"
-  if ! ./scripts/verify-kernel-version-axis-boot.sh > "${OUTPUT_DIR}/boot-verify.log" 2>&1; then
-    tail -20 "${OUTPUT_DIR}/boot-verify.log"
-    die "boot verification failed; see ${OUTPUT_DIR}/boot-verify.log. No leg may run until every arm passes."
-  fi
-  log "boot verification passed for all arms"
-  echo "boot_verify=passed" > "${OUTPUT_DIR}/entry-conditions.txt"
-fi
-
-cp "$MANIFEST" "${OUTPUT_DIR}/kernel-version-axis-arms.json"
-./scripts/capture-env.sh > "${OUTPUT_DIR}/env.json" 2>/dev/null || log "WARNING: capture-env.sh failed; reproducibility metadata incomplete"
-
-# --- run the legs -------------------------------------------------------------------------------
+# --- which legs ---------------------------------------------------------------------------------
 declare -a SELECTED=()
 if [[ -n "$LEGS_FILTER" ]]; then
   IFS=',' read -r -a SELECTED <<< "$LEGS_FILTER"
@@ -271,6 +372,67 @@ else
   while IFS=$'\t' read -r name _rest; do SELECTED+=("$name"); done < <(declared_legs)
 fi
 
+# --- can the comparative stage run under this profile at all? -----------------------------------
+# scripts/run-comparative.sh rejects a step whose contract names another required_profile. That is a
+# property of the profile, known before anything boots; finding it out one rejected step at a time
+# would start and stop two arms per step for nothing.
+declare -a PROFILE_BLOCKERS=()
+for _k in "${CONTRACT_KEYS[@]}"; do
+  _required="$(contract_field "${CONTRACT_IDS[$_k]}" required_profile 2>/dev/null || true)"
+  if [[ -n "$_required" && "$_required" != "$HARDWARE_PROFILE" ]]; then
+    PROFILE_BLOCKERS+=("contract ${_k} (${CONTRACT_IDS[$_k]}) has required_profile=${_required} in scenarios/${SCENARIO_ID}/scenario.json")
+  fi
+done
+if [[ ${#PROFILE_BLOCKERS[@]} -gt 0 ]]; then
+  echo "[axis] ERROR: the comparative stage cannot run under hardware profile '${HARDWARE_PROFILE}':" >&2
+  for _b in "${PROFILE_BLOCKERS[@]}"; do echo "[axis]   - ${_b}" >&2; done
+  echo "[axis] Nothing was started. Building the jars (scripts/build-kernel-version-axis-jars.sh) and boot" >&2
+  echo "[axis] verification (scripts/verify-kernel-version-axis-boot.sh) do not depend on the profile." >&2
+  trap - EXIT   # no arm was started, so there is nothing to stop
+  # Leave no empty campaign directory behind, nor an empty per-profile parent. rmdir only ever
+  # removes an empty directory, so an existing tree is untouched.
+  rmdir "$OUTPUT_DIR" 2>/dev/null || true
+  [[ "$HARDWARE_PROFILE" == "$DEFAULT_HARDWARE_PROFILE" ]] || rmdir "$(dirname "${OUTPUT_DIR%/}")" 2>/dev/null || true
+  exit 2
+fi
+
+python3 - "$PROFILE_MARKER" "$HARDWARE_PROFILE" "$MANIFEST" <<'MARKER_PY'
+import json, sys
+marker, profile, manifest = sys.argv[1:4]
+json.dump({
+    "hardware_profile": profile,
+    "axis_id": json.load(open(manifest))["axis_id"],
+    "note": "One campaign directory holds trials of one hardware profile. "
+            "scripts/summarize-kernel-version-axis.sh refuses a trial set that spans two.",
+}, open(marker, "w"), indent=2)
+MARKER_PY
+
+if [[ $SKIP_BOOT_VERIFY -eq 1 ]]; then
+  log "WARNING: boot verification skipped; these results are not publishable"
+  echo "boot_verify=skipped" > "${OUTPUT_DIR}/entry-conditions.txt"
+else
+  # scope "all" passes no selector, which verifies every arm of the axis; scope "selected" passes
+  # the legs being run, which verifies exactly their arms.
+  declare -a BOOT_VERIFY_SELECTORS=()
+  [[ "$BOOT_VERIFY_SCOPE" == "selected" ]] && BOOT_VERIFY_SELECTORS=("${SELECTED[@]}")
+  log "running boot verification (hard entry condition, scope: ${BOOT_VERIFY_SCOPE})"
+  if ! ./scripts/verify-kernel-version-axis-boot.sh "${BOOT_VERIFY_SELECTORS[@]}" > "${OUTPUT_DIR}/boot-verify.log" 2>&1; then
+    tail -20 "${OUTPUT_DIR}/boot-verify.log"
+    die "boot verification failed; see ${OUTPUT_DIR}/boot-verify.log. No leg may run until every arm passes."
+  fi
+  if [[ "$BOOT_VERIFY_SCOPE" == "selected" ]]; then
+    log "boot verification passed for the arms of the selected legs"
+    echo "boot_verify=passed scope=selected legs=${SELECTED[*]}" > "${OUTPUT_DIR}/entry-conditions.txt"
+  else
+    log "boot verification passed for all arms"
+    echo "boot_verify=passed" > "${OUTPUT_DIR}/entry-conditions.txt"
+  fi
+fi
+
+cp "$MANIFEST" "${OUTPUT_DIR}/kernel-version-axis-arms.json"
+./scripts/capture-env.sh > "${OUTPUT_DIR}/env.json" 2>/dev/null || log "WARNING: capture-env.sh failed; reproducibility metadata incomplete"
+
+# --- run the legs -------------------------------------------------------------------------------
 log "legs to run: ${#SELECTED[@]}  contracts: ${CONTRACT_SET}"
 failed=0
 
@@ -410,3 +572,5 @@ log "Every directory here is ONE declared leg. When reporting, quote the legs an
 log "decomposition. The end-to-end 0.10.2 -> preview/0.11.0 figure is a sum of legs, never a"
 log "measured pair, and every leg crossing into JDK 28 inherits an early-access-vs-GA difference"
 log "that this axis cannot separate out."
+log "These are ${HARDWARE_PROFILE} results. They are never pooled or tabulated with another"
+log "hardware profile's results for the same leg."

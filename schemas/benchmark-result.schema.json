@@ -44,6 +44,84 @@
       "enum": ["loopback-h1", "loopback-h2", "loopback-h3", "network-h1", "network-h2", "network-h3"],
       "description": "Transport layer and network path. loopback-h1 results are not equivalent to network-path measurements. TLS on/off is orthogonal and lives in `tls`, not here (e.g. h2c cleartext and h2-over-TLS are both transport_mode=loopback-h2)."
     },
+    "role_topology": {
+      "type": "object",
+      "description": "Present when at least one of the three roles (sut, db, loadgen) ran on a host other than the one the runner ran on. Absent = all roles in one OS instance. A result with role_topology is not comparable with one without it. Written by scripts/run-entity-read-by-id.sh through tools/bench/lib/role-hosts.sh.",
+      "required": ["topology", "orchestrator_role", "roles", "paths", "tuned_pg_baseline_differences", "gates", "gates_overall", "gates_ref", "orchestrator_cost_ref"],
+      "properties": {
+        "topology": {
+          "type": ["string", "null"],
+          "description": "Topology id from docs/hardware-profiles.md -> Topology ids (BENCH_TOPOLOGY); null when the run did not state one."
+        },
+        "orchestrator_role": {
+          "type": "string",
+          "enum": ["sut"],
+          "description": "Role host the runner script ran on. Its CPU cost on that host over the measurement window is in orchestrator_cost_ref."
+        },
+        "roles": {
+          "type": "object",
+          "required": ["sut", "db", "loadgen"],
+          "additionalProperties": false,
+          "properties": {
+            "sut": { "$ref": "#/$defs/role_host" },
+            "db": { "$ref": "#/$defs/role_host" },
+            "loadgen": { "$ref": "#/$defs/role_host" }
+          }
+        },
+        "paths": {
+          "type": "object",
+          "description": "The request path (loadgen -> sut) and the query path (sut -> db): the address each used, and that nothing forwards in between. `control` describes the SSH channel, which carries no request and no query.",
+          "required": ["request", "query"],
+          "properties": {
+            "request": { "$ref": "#/$defs/role_path" },
+            "query": { "$ref": "#/$defs/role_path" },
+            "control": { "type": "string" }
+          }
+        },
+        "tuned_pg_baseline_differences": {
+          "type": "array",
+          "description": "Named differences from the tuned-PG baseline (runtime/compose/entity-read-by-id-db.tuned.yml). Empty when the database role is local. A result that lists a difference here is not a tuned-PG baseline result.",
+          "items": {
+            "type": "object",
+            "required": ["name", "tuned_pg_baseline", "this_run"],
+            "properties": {
+              "name": { "type": "string", "enum": ["db_cpuset", "db_network_path", "db_server"] },
+              "tuned_pg_baseline": { "type": "string" },
+              "this_run": { "type": "string" },
+              "container_cpuset": { "type": "string", "description": "Cpuset docker reports for the PostgreSQL container on the database host; empty = none." }
+            }
+          }
+        },
+        "cpu_affinity": {
+          "type": "object",
+          "description": "The --cpu-affinity / --client-cpu-affinity values and what they mean on this placement.",
+          "properties": {
+            "target": { "type": ["string", "null"] },
+            "load_driver": { "type": ["string", "null"] },
+            "scope": { "type": "string" }
+          }
+        },
+        "gates": {
+          "type": "object",
+          "description": "Status of each role gate for this trial. Inputs and thresholds are in gates_ref.",
+          "required": ["role_commits_equal", "guest_steal", "clocks_close"],
+          "additionalProperties": false,
+          "properties": {
+            "role_commits_equal": { "$ref": "#/$defs/role_gate_status" },
+            "guest_steal": { "$ref": "#/$defs/role_gate_status" },
+            "clocks_close": { "$ref": "#/$defs/role_gate_status" },
+            "link_share": { "$ref": "#/$defs/role_gate_status", "description": "Present under topology three-host-lan-1g only: the busiest host and direction stayed under the threshold share of the link rate." }
+          }
+        },
+        "gates_overall": {
+          "type": "string",
+          "enum": ["pass", "fail"],
+          "description": "fail when any gate failed; the result then carries claim_scope=descriptive_only and a role-gate-failed:<gate> tag."
+        },
+        "gates_ref": { "type": "string", "description": "Path to role-gates.json." },
+        "orchestrator_cost_ref": { "type": "string", "description": "Path to orchestrator-cost.json: CPU time of the runner on the SUT host over the measurement window." }
+      }
+    },
     "tls": {
       "type": "object",
       "description": "TLS state of the measured traffic. enabled distinguishes cleartext (h2c/h1) from TLS; the negotiated fields are recorded from the load client when it reports them (e.g. h2load). Provider is the target's choice and is intentionally NOT asserted here.",
@@ -74,6 +152,23 @@
         "version": { "type": "string" },
         "mode": { "type": "string", "enum": ["pure", "compat", "native", "jdbc-bridge", "baseline-db"] },
         "tier": { "type": "string", "enum": ["community", "enterprise"], "description": "Exeris product tier. Applies to runtime and product-scoped benchmarks only. For TLS micro benchmarks use 'harness_model' instead." },
+        "arm": {
+          "type": "object",
+          "description": "Present when scripts/run-entity-read-by-id.sh --target-arm launched a kernel-version axis arm: what the measured process actually ran.",
+          "required": ["target_id", "arm", "staged_jar", "staged_jar_sha256", "kernel_group_id", "kernel_version", "jdk_version", "jvm_flags", "jdbc_params"],
+          "additionalProperties": false,
+          "properties": {
+            "target_id": { "type": "string" },
+            "arm": { "type": "string", "description": "Arm letter in runtime/drivers/kernel-version-axis-arms.json." },
+            "staged_jar": { "type": "string" },
+            "staged_jar_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "kernel_group_id": { "type": "string" },
+            "kernel_version": { "type": "string" },
+            "jdk_version": { "type": "string", "description": "java.runtime.version of the running process's JVM binary." },
+            "jvm_flags": { "type": "array", "items": { "type": "string" }, "description": "Arguments between the java binary and -jar, from /proc/<pid>/cmdline." },
+            "jdbc_params": { "type": "string", "description": "Query string of EXERIS_DB_JDBC_URL, from /proc/<pid>/environ." }
+          }
+        },
         "harness_model": {
           "type": "string",
           "enum": ["external-baseline", "core-engine", "fd-owner", "memory-bio", "runtime-harness"],
@@ -387,6 +482,50 @@
     }
   },
   "$defs": {
+    "role_host": {
+      "type": "object",
+      "description": "Where one role ran. placement=local is the host the runner ran on; colocated-with-sut means the role shared that host; remote means another host, reached at `address`.",
+      "required": ["placement", "address", "env_ref"],
+      "properties": {
+        "placement": { "type": "string", "enum": ["local", "colocated-with-sut", "remote"] },
+        "host_parameter": { "type": ["string", "null"], "description": "The role parameter as given (address, name or SSH alias)." },
+        "address": { "type": ["string", "null"], "description": "Address the role was reached at, as resolved at run time." },
+        "host_name": { "type": ["string", "null"] },
+        "commit_sha": { "type": ["string", "null"], "description": "HEAD of that role's checkout." },
+        "checkout": { "type": "string" },
+        "env_ref": { "type": "string", "description": "Path to the env.json captured on that role's host." },
+        "runtime": { "type": "string", "enum": ["compose", "native"], "description": "How PostgreSQL ran on the database host: the repository's compose file, or the distribution package." },
+        "server_version": { "type": ["string", "null"], "description": "SHOW server_version, for runtime native." },
+        "config_sha256": { "type": ["string", "null"], "description": "SHA-256 of the installed runtime/db/native settings file." },
+        "image": { "type": ["string", "null"] },
+        "image_id": { "type": ["string", "null"] },
+        "container_network_mode": { "type": ["string", "null"] },
+        "container_cpuset": { "type": "string" },
+        "init_sql_sha256": { "type": ["string", "null"] },
+        "compose_files": { "type": "array", "items": { "type": "string" } },
+        "driver_script": { "type": ["string", "null"] },
+        "driver_script_sha256": { "type": ["string", "null"] },
+        "tool_version": { "type": ["string", "null"] }
+      }
+    },
+    "role_path": {
+      "type": "object",
+      "required": ["from", "to", "address", "direct"],
+      "properties": {
+        "from": { "type": "string", "enum": ["sut", "db", "loadgen"] },
+        "to": { "type": "string", "enum": ["sut", "db", "loadgen"] },
+        "address": { "type": "string", "description": "host:port the source role connects to." },
+        "direct": { "const": true, "description": "The source connects to `address` itself; the runner configures no proxy, tunnel or forwarder on this path." },
+        "route": { "type": ["string", "null"], "description": "`ip route get` on the source host for the destination address, as evidence of the path." }
+      }
+    },
+    "role_gate_status": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["pass", "fail"] }
+      }
+    },
     "sample_stats": {
       "type": "object",
       "description": "Aggregate statistics over n independent samples. All values share the unit declared by the containing field name (e.g. *_ms = milliseconds).",

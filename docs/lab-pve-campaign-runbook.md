@@ -1,0 +1,402 @@
+# Runbook: kernel-version axis on the lab guests (`lab-pve-vm-amd64`)
+
+For the operator. The campaign measures the mainline ladder (arm C = kernel 0.11.0, G = 0.12.0,
+H = 0.13.2, all on JDK 25 without preview) with the target on `exb-sut`, PostgreSQL on `exb-db`
+and `wrk` on `exb-gen`. The profile is described in
+[hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64). The sections are in the order you
+perform them.
+
+## Read first
+
+**Only the debug contracts have run on the guests**, with the helper threads still on the vCPU sets.
+Every such trial failed the `guest_steal` gate or ran with its limit opened, so none of their figures
+is usable. Unverified:
+
+- `scripts/pve-thread-layout.sh` on `pve3` (tested against a stand-in process only), and steal with
+  the layout in place;
+- the non-debug contracts;
+- topology `three-host-lan-1g`.
+
+In a simulation on a development host one `heavy-debug` trial of arm C returned non-2xx responses
+(124 of 46,976) with no established cause. Any request error makes a step unusable; the summary
+prints errors per arm and kind for every trial.
+
+The campaign's `execution_class` is **exploratory**. A leg step may be `comparison_eligible` when
+every gate passes (section 7); that licenses within-profile leg deltas inside one campaign, and
+nothing else: no published claim, no baseline, no cross-runtime statement and no `CLAIMS.md` entry
+([hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64)). Do not place a figure of this
+profile in a table with `perf-box-amd64`, `dev-isolated` or constrained-track results. Guest pinning
+is not core isolation.
+
+The guests are shared laboratory equipment on a shared host. No VM configuration is changed and
+nothing is installed or written on the Proxmox hosts; the operator sets the affinity of running QEMU
+helper threads (section 2). Guest addresses are not written here or in any script:
+they are read from one roles file.
+
+## 1. Provision the three guests
+
+Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
+
+| Guest | Packages and tools |
+|---|---|
+| `exb-sut` | JDK 25, `git`, `jq`, `curl`, `openssh-client`, `postgresql-client`, `python3`, `python3-jsonschema`, `iproute2`, `iperf3`, `tmux` |
+| `exb-db` | `postgresql-16`, `git`, `jq`, `iproute2`, `iperf3`; no Docker |
+| `exb-gen` | `wrk`, `wrk2`, `git`, `jq`, `iproute2`, `iperf3` |
+
+1. **JDK** on `exb-sut`: Temurin `25.0.4+7`, the build named for `/opt/jdk25` in
+   [kernel-version-axis-0.10.2-vs-0.11.0.md](kernel-version-axis-0.10.2-vs-0.11.0.md). Check the
+   published SHA-256, unpack to `/opt/jdk25`, and confirm `/opt/jdk25/bin/java -version` prints
+   `25.0.4+7`.
+2. **PostgreSQL** on `exb-db` from the Ubuntu package, without Docker: the guest already separates
+   the database from the other roles. Once the checkout is there (item 4), run
+   `sudo runtime/db/native/provision.sh` in it. The settings are those of `runtime/compose/`. The
+   server version differs from the `postgres:16.2` image used on `perf-box-amd64`; every trial
+   records it under `role_topology.tuned_pg_baseline_differences` (`db_server`).
+3. **`wrk`** and **`wrk2`** on `exb-gen`. The repository pins no version of either. `wrk` comes from
+   the Ubuntu package; `wrk2` is built from `https://github.com/giltene/wrk2` and installed as
+   `wrk2` on `PATH`. Record the commit you built. The campaign drives `wrk` only.
+4. **Repository**: one commit on all three guests, at the same absolute path. This is your step:
+   the commit that holds this campaign code has to be committed and made reachable from the guests
+   first. A run with real contracts also refuses a checkout with modified tracked files (a debug
+   run warns and tags the result), and every run refuses a `wrk.lua` on `exb-gen` that differs from
+   the one on `exb-sut`.
+5. **Arm env files** on `exb-sut`: `runtime/drivers/env/exeris-k0110-j25.env`,
+   `exeris-k0120-j25.env` and `exeris-k0132-j25.env`. `runtime/drivers/env/*.env` is gitignored,
+   so a file that was not force-added is missing from the clone. Copy a missing one by hand and
+   remove Windows line endings (`sed -i 's/\r$//' <file>`).
+6. **Arm jars: build once on the development host, then copy.** `k0.11.0-r25` resolves from GitHub
+   Packages and needs `GITHUB_ACTOR` and `GITHUB_TOKEN`; no token goes to the lab. Set
+   `JDK25_HOME` to a JDK 25 and keep the build output, which names the compiling JDK (`jdk  :`).
+
+   ```bash
+   scripts/build-kernel-version-axis-jars.sh k0.11.0-r25 k0.12.0-r25 k0.13.2-r25
+   (cd targets/_staging && sha256sum exeris-community-app-k0.{11.0,12.0,13.2}-r25.jar > SHA256SUMS)
+   ssh exb-sut mkdir -p <checkout>/targets/_staging
+   scp targets/_staging/{SHA256SUMS,exeris-community-app-k0.{11.0,12.0,13.2}-r25.jar} exb-sut:<checkout>/targets/_staging/
+   ```
+
+   On `exb-sut`, in the checkout:
+
+   ```bash
+   (cd targets/_staging && sha256sum -c SHA256SUMS)
+   scripts/build-kernel-version-axis-jars.sh --verify-only k0.11.0-r25 k0.12.0-r25 k0.13.2-r25
+   ```
+
+7. **Roles file** on `exb-sut`, outside the repository: copy `runtime/env/role-hosts.example.env`
+   to `$HOME/role-hosts.env`. It is the one place the addresses are written:
+   `BENCH_SUT_HOST=<address of exb-sut>`, `BENCH_DB_HOST=ubuntu@<address of exb-db>`,
+   `BENCH_LOADGEN_HOST=ubuntu@<address of exb-gen>` and `BENCH_DB_RUNTIME=native`.
+8. **SSH**: key login from `exb-sut` to the other two without a passphrase prompt. Connect to each
+   once by the exact value in the roles file, so the host key is known; the scripts use
+   `BatchMode=yes` and fail on an unknown key.
+9. **Time synchronisation** on all three: `timedatectl show -p NTPSynchronized` prints
+   `NTPSynchronized=yes`. The `clocks_close` gate allows 50 ms.
+10. **Record every version** and keep the record with the campaign. On each guest `uname -r` and
+    `dpkg-query -W` for the packages above; on `exb-gen`
+    `wrk --version` and the `wrk2` commit; on `exb-sut` `/opt/jdk25/bin/java -version`. Then hold
+    the packages (`sudo apt-mark hold ...`) and stop background upgrades for the campaign
+    (`sudo systemctl stop unattended-upgrades apt-daily.timer apt-daily-upgrade.timer`).
+    The first such record is the pin for `wrk`, the `wrk2` commit and PostgreSQL: every later provisioning installs exactly those versions (`apt-get install
+    <package>=<version>`, `git checkout <commit>`), and a guest that cannot be given them is a new
+    environment whose results are not pooled with earlier ones.
+
+## 2. Pre-flight, before each campaign
+
+**Thread layout on the hypervisor host.** Proxmox `affinity` keeps a guest's vhost and I/O threads on
+the same CPUs as its vCPUs, and under network load the guest sees that as steal. After every start of
+a guest, on your own machine, in the checkout, with root SSH to `pve3`:
+
+```bash
+L=scripts/pve-thread-layout.sh
+ssh root@pve3 'bash -s -- ps'     < $L                     # read-only: where the threads run now
+ssh root@pve3 'bash -s -- apply'  < $L                     # moves the helper threads; repeatable
+ssh root@pve3 'bash -s -- verify' < $L > thread-layout.txt # read-only: every thread's affinity
+scp thread-layout.txt exb-sut:
+```
+
+`apply` checks that each process is the named guest before it moves anything. Run `ps` once more
+while `measure-guest-steal.sh` sends packets. The campaign reads the file from
+`BENCH_HOST_THREAD_LAYOUT_FILE` and refuses to start when a thread is elsewhere or the file is older
+than the last guest start. Then, on `exb-sut`:
+
+```bash
+scripts/measure-guest-steal.sh --roles-file ~/role-hosts.env   # about 90 s; every row must be ok
+```
+
+It loads each guest with CPU, with small packets and with both. The limit is the gate's 0.5 %.
+
+On `exb-sut`, in the checkout:
+
+```bash
+source ~/role-hosts.env
+
+# ping and iperf3, load generator -> SUT
+ssh "$BENCH_LOADGEN_HOST" ping -c 50 "$BENCH_SUT_HOST"
+iperf3 -s -1 -D
+ssh "$BENCH_LOADGEN_HOST" iperf3 -c "$BENCH_SUT_HOST" -P 4 -t 10
+
+# ping and iperf3, SUT -> database
+ping -c 50 "${BENCH_DB_HOST##*@}"
+ssh "$BENCH_DB_HOST" iperf3 -s -1 -D
+iperf3 -c "${BENCH_DB_HOST##*@}" -P 4 -t 10
+
+# steal at idle (column st), free disk, commit and modified tracked files
+for h in "" "$BENCH_DB_HOST" "$BENCH_LOADGEN_HOST"; do
+  run() { if [[ -n "$h" ]]; then ssh "$h" "$1"; else bash -c "$1"; fi; }
+  echo "== ${h:-sut}"
+  run "vmstat 1 10"
+  run "df -h / $PWD"
+  run "git -C $PWD rev-parse HEAD; git -C $PWD status --porcelain --untracked-files=no"
+done
+```
+
+The campaign stops when `/` or the checkout on any guest has less than 3072 MB free.
+
+**Host-state file**: copy `runtime/env/lab-pve-vm-amd64.host-facts.example.json` to
+`$HOME/host-facts.json`. Set `recorded_at` and `other_running_guests` for this campaign, and check
+the rest against the host. It is embedded in every `env.json`.
+
+Write the ping, iperf3 and steal results next to the version record and compare them with the idle
+baseline in the profile. They are checks, not results of any scenario.
+
+## 3. Run, in this order
+
+On `exb-sut`, in the checkout, inside `tmux` so that a dropped VPN session does not end the run:
+
+```bash
+export JDK25_HOME=/opt/jdk25
+export BENCHMARK_HARDWARE_PROFILE=lab-pve-vm-amd64
+export BENCH_HOST_FACTS_FILE=$HOME/host-facts.json
+export BENCH_ROLES_FILE=$HOME/role-hosts.env
+export BENCH_HOST_THREAD_LAYOUT_FILE=$HOME/thread-layout.txt
+AXIS=$PWD/results/raw/kernel-version-axis/lab-pve-vm-amd64
+```
+
+The campaign boot-verifies the selected arms against the database on `exb-db` before the first
+step and does not start measuring without a pass (`boot-verify.log`, `entry-conditions.txt`). A
+failed pass writes `campaign-end.json` with the failure and is copied off like any other ending.
+
+**Copy-off runs alongside every campaign**, including the debug one: after each leg the campaign
+waits for an acknowledgement. Once the campaign has printed its `exploratory campaign:` line, start
+this on your own machine (Git Bash, in your checkout, with key login to `exb-sut`), with the same
+`<name>` as the campaign's `--output-dir`:
+
+```bash
+scripts/pull-axis-campaign.sh --from exb-sut \
+  --campaign <checkout>/results/raw/kernel-version-axis/lab-pve-vm-amd64/<name> \
+  --to results/raw/kernel-version-axis/lab-pve-vm-amd64/<name>
+```
+
+**Host virtio CPU runs alongside too.** Guest CPU per request excludes the work of the vhost threads.
+Start this on your own machine before the campaign, and stop it with Ctrl-C after the campaign ends:
+
+```bash
+ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh > <name>-host-cpu.txt
+```
+
+After the last copy-off, `scripts/attach-host-virtio-cpu.sh <local campaign dir> <name>-host-cpu.txt`
+writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`. The windows are matched by
+clock, so `pve3` must be time-synchronised as well (`timedatectl show -p NTPSynchronized`).
+
+### Step 1: debug contracts
+
+```bash
+scripts/run-kernel-version-axis-campaign.sh --contracts light-debug,heavy-debug \
+  --legs 'C->G,G->H,C->H' --repeats 1 --output-dir $AXIS/<name>-debug
+```
+
+It must end `campaign ended: ... (0 failed step(s))`. Debug steps are never `comparison_eligible`;
+one counts as failed only when it cannot be used or lacks a gate or metadata. Then confirm the
+artefacts exist:
+
+| Where | Artefacts |
+|---|---|
+| Campaign directory | `campaign-hardware-profile.json`, `campaign-roles.json`, `entry-conditions.txt`, `boot-verify.log`, `copy-off/*.sha256` and `*.copied`, `campaign-end.json` |
+| Step (`<contract>/<leg>/run01/{ab,ba}/`) | `exploratory-step.json` (`step_status: usable`), `claim-status.json` (`non_eligible`, code `DEBUG_CONTRACT`), `rejection-codes.json`, `stage7-gate-report.csv`, `stage7-gate-summary.json` |
+| Trial (`target-a/`, `target-b/`) | `result.json`, `role-topology.json`, `role-gates.json`, `orchestrator-cost.json`, `arm-identity.txt` (`IDENTITY OK`), `roles/{sut,db,loadgen}/env.json` |
+
+```bash
+find $AXIS/<name>-debug -name role-gates.json -exec \
+  jq -r '[input_filename, .overall, (.gates | to_entries | map("\(.key)=\(.value.status)") | join(" "))] | @tsv' {} +
+```
+
+The gates are `role_commits_equal`, `guest_steal` and `clocks_close`.
+
+### Step 2: read the runner's CPU cost
+
+```bash
+find $AXIS/<name>-debug -name orchestrator-cost.json -exec \
+  jq -r '[input_filename, .status, .cpu_seconds, .mean_cores, .share_of_host_cpu_pct] | @tsv' {} +
+```
+
+`status` must be `measured`. `share_of_host_cpu_pct` is the runner's share of the 4 vCPUs over the
+measurement window; `not_included` in the file lists what it leaves out. No script gates on it and
+no threshold is defined. Report the values before going on. **If the cost is not negligible against
+the differences you expect to read between arms, stop here**: report it and propose moving the
+orchestrator to `exb-gen`. The scripts require the runner on `exb-sut`, so that is a code change,
+not a setting.
+
+### Step 3: endurance check
+
+One arm at the real contracts, before committing to the ladder (the host had a power fault in
+December 2026):
+
+```bash
+scripts/run-kernel-version-axis-campaign.sh --single-arm H --repeats 1 --output-dir $AXIS/<name>-endurance
+```
+
+Check that it ends with 0 failed steps and no `campaign-stop.json`, and that no guest rebooted.
+
+### Step 4: the ladder
+
+Legs run in turn, each repeat as A/B then B/A, one arm running at a time:
+
+```bash
+scripts/run-kernel-version-axis-campaign.sh --legs 'C->G,G->H,C->H' --repeats 5 \
+  --output-dir $AXIS/<name>-ladder
+```
+
+The warmup and measurement windows alone come to 4 h per `light` repeat and 36 min per `heavy`
+repeat of three legs, so about 20 h and 3 h at 5 repeats. Start-up, seeding and copy-off add to it.
+`--contracts light` or `--contracts heavy` runs one of the two.
+
+## 4. Artefact budget
+
+- **JFR only in diagnostic runs**, never in a campaign; the guests have no room for large raw
+  artefacts. A diagnostic run is one runner call outside a campaign:
+
+  ```bash
+  BENCH_TOPOLOGY=single-host-vm-bridge scripts/run-entity-read-by-id.sh \
+    --profile lab-pve-vm-amd64 --claim-scope exploratory \
+    --contract fixed_contract_lab_pve_h1_single_read_debug --target-arm exeris-k0132-j25 \
+    --enable-jfr --output-dir $AXIS/<name>-jfr
+  ```
+
+  Raw `.jfr` files are not published.
+- **Copy off after every leg** with the pull script (section 3). It copies, verifies checksums,
+  acknowledges, and deletes nothing on the guest. It ends once `campaign-end.json` or
+  `campaign-stop.json` is pulled, and a dropped connection is retried. Keep your machine awake: a leg unacknowledged for 1800 s
+  (`BENCH_COPY_OFF_TIMEOUT_SECONDS`) stops the campaign. Do not use git to move results;
+  `.gitignore` drops `resource-samples.csv`.
+- The `boot-verify/` directory is not in the copy-off manifests. Copy it with `scp` if you need the
+  per-arm boot logs.
+- **Free disk**: the campaign stops when `/` or the checkout on any role guest has less than
+  `BENCH_MIN_FREE_DISK_MB` (3072) free. Remove only directories whose copy you have verified.
+
+## 5. Stop rules
+
+The campaign halts, says why, exits 3 and writes `campaign-stop.json` (`reason_code`, `role`,
+`detail`, `observed`, `threshold`, `step`, `evidence_ref`, `stopped_at`):
+
+| `reason_code` | Meaning |
+|---|---|
+| `guest_unreachable` | SSH to `exb-db` or `exb-gen` fails 3 times, 10 s apart. With a literal address in the roles file, a changed DHCP address looks like this. A guest that goes silent during a trial ends the trial's SSH connection after about 15 s without a reply, and the check then runs |
+| `guest_rebooted` | A guest's boot id differs from the start |
+| `guest_address_changed` | A role resolves to another address, another guest answers, or the guest no longer holds the address |
+| `guest_steal` | Steal on a guest over a measurement window exceeded 0.5 %. `role` is null; the trial's `role-gates.json` names the guests |
+| `free_disk_below_threshold` | See section 4 |
+| `copy_off_timeout` | A leg was not acknowledged in time |
+
+A failed `clocks_close` or `link_share` gate, a runner failure or a request error makes the step
+`unusable` (`exploratory-step.json` says why). The campaign goes on and ends with exit 1, as it does
+for any real-contract leg step that is not `comparison_eligible`.
+
+After a stop: first let the pull script run until it ends (`copy_off_timeout` in particular leaves
+a leg unacknowledged; start the pull again if it is not running). A campaign refuses to resume into
+a directory that holds a manifest without an acknowledgement. Then fix the cause, and after a DHCP
+change update the roles file and connect to the new address once. Existing step directories are never
+overwritten. To continue, use the same
+`--output-dir` with `--contracts` and `--legs` naming only what has no step directory yet. Repeat a
+half-done leg in a new campaign directory.
+
+## 6. Phase 2: three physical hosts (`three-host-lan-1g`)
+
+Single-row read only. The same `exb-sut` guest stays where it is; the database and the load driver
+run on guests on two other hosts, joined by 1 Gbit/s on the bridge the guests use. The hosts run
+different hypervisor kernels. Creating those guests is an arrangement with the laboratory, outside
+these scripts.
+
+1. Provision the two new guests as in section 1, at the same commit and checkout path. The thread
+   layout script knows the three guests on `pve3` only: the campaign checks `exb-sut` alone on this
+   topology, and the helper threads of the two new guests need the same treatment on their hosts.
+2. Write a second roles file, `$HOME/role-hosts-lan.env`, naming them, with the same `exb-sut`.
+3. Copy `runtime/env/lab-pve-vm-amd64.three-host-lan-1g.host-facts.example.json` to
+   `$HOME/host-facts-lan.json` and fill in all three hosts, each with its own kernel.
+4. Repeat the pre-flight with the second roles file.
+5. Run a debug contract on the LAN topology, with its copy-off pull:
+
+   ```bash
+   BENCH_ROLES_FILE=$HOME/role-hosts-lan.env BENCH_HOST_FACTS_FILE=$HOME/host-facts-lan.json \
+     BENCH_TOPOLOGY=three-host-lan-1g \
+     scripts/run-kernel-version-axis-campaign.sh --single-arm H --contracts light-debug --repeats 1 \
+     --output-dir $AXIS/<name>-lan-debug
+   ```
+
+   It must end with 0 failed steps. Check that `role-gates.json` holds the `link_share` gate and
+   that `network_traffic.roles` has rates for `sut`, `db` and `loadgen`:
+
+   ```bash
+   find $AXIS/<name>-lan-debug -name role-gates.json -exec \
+     jq '{link_share: .gates.link_share, network_traffic}' {} +
+   ```
+
+   Read the runner's CPU cost again (section 3, step 2) before going on.
+6. Run the pair of campaigns, each in its own directory and each with its own two files, with the
+   copy-off pull for each:
+
+   ```bash
+   # bridge: the three guests on one host
+   BENCH_ROLES_FILE=$HOME/role-hosts.env BENCH_HOST_FACTS_FILE=$HOME/host-facts.json \
+     scripts/run-kernel-version-axis-campaign.sh --single-arm H --contracts light --repeats 5 \
+     --output-dir $AXIS/<name>-bridge-H
+   # LAN: one guest per physical host
+   BENCH_ROLES_FILE=$HOME/role-hosts-lan.env BENCH_HOST_FACTS_FILE=$HOME/host-facts-lan.json \
+     BENCH_TOPOLOGY=three-host-lan-1g \
+     scripts/run-kernel-version-axis-campaign.sh --single-arm H --contracts light --repeats 5 \
+     --output-dir $AXIS/<name>-lan-H
+   ```
+
+The `link_share` gate fails a trial whose busiest host and direction carried more than 60 % of
+1000 Mbit/s. `role-gates.json` records the rates (`network_traffic`) under both topologies, so the
+bridge rates indicate whether the LAN campaign is likely to stay under the threshold; they do not
+establish it, because the path differs and the closed-loop load's rate depends on link latency. The
+rates are lower bounds: NIC offload can count fewer packets than cross the wire.
+
+Report this phase only as a comparison of the two topologies for one workload: the two levels side
+by side, with no delta computed by the harness. The two directories are never summarised together.
+
+## 7. Reading and reporting
+
+On `exb-sut` (the script needs `python3`):
+
+```bash
+scripts/summarize-kernel-version-axis.sh $AXIS/<name>
+```
+
+The header reads "within-profile leg deltas, exploratory campaign, not a published claim". Per leg it
+prints throughput per run order and pooled, the order effect, CPU per request and RSS with their
+differences, and each arm's highest steal and runner share, from `comparison_eligible` steps only.
+A leg whose eligible steps cover one order only, or more than one benchmark commit, gets no
+difference: keep all three checkouts on one commit for every step of a leg. Excluded steps are listed with
+their rejection codes; debug-contract and single-arm steps are printed as levels per arm; unusable
+steps and any stop are listed.
+
+A leg step is `comparison_eligible` when every gate in its `stage7-gate-report.csv` passes: both
+trials ran and exited 0, no request error, `role_commits_equal`, `guest_steal` and `clocks_close`
+present and passed in both and judged against limits no looser than the defaults (a
+`BENCH_GATE_GUEST_STEAL_MAX_PCT` above 0.5 or `BENCH_GATE_CLOCKS_MAX_SKEW_MS` above 50 gives
+`GATE_THRESHOLD_LOOSENED`), one benchmark commit across the two trials, no modified tracked file on any role host, arm identity verified, both
+arms with the same JDK, JVM flags and JDBC parameters, reproducibility metadata and metrics
+complete, a real contract, and no stop. These deltas stay inside the campaign: they are not a
+published claim, seed no baseline and say nothing about another runtime.
+
+The driver is closed-loop, so read `latency_percentile_eligibility` in an eligible step's
+`claim-status.json` before quoting a percentile: it is `publishable: false` when the SUT used more
+than 90 % of its vCPUs or when that cannot be computed. The leg differences cover throughput, CPU
+per request and RSS only.
+
+RSS is not a footprint figure: these arms set no heap size, so RSS records what the collector
+committed. Do not quote it as footprint (see "Metric selection on a DB-bound contract" in
+[kernel-version-axis-0.10.2-vs-0.11.0.md](kernel-version-axis-0.10.2-vs-0.11.0.md)).
+
+Attribution line for reports: **measured in the IoT laboratory of WSB Merito University, Gdańsk.**

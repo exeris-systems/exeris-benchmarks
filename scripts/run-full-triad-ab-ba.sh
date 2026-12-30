@@ -4,6 +4,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# No pair of runtimes is compared under a profile with exploratory execution_class.
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/"tools/bench/lib/hardware-profile-policy.sh
+for _profile in "${HARDWARE_PROFILE:-}" "${BENCHMARK_HARDWARE_PROFILE:-}"; do
+  assert_cross_runtime_comparison_allowed_for_profile "$_profile" || exit 2
+done
+
 READINESS_LIB="${REPO_ROOT}/tools/bench/lib/readiness.sh"
 if [[ ! -f "$READINESS_LIB" ]]; then
   echo "ERROR: ${READINESS_LIB} not found"

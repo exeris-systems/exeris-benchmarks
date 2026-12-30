@@ -9,6 +9,10 @@ features, and `eu.exeris.preview:0.11.0` for JDK 28 EA with preview features ena
 classes and `StructuredTaskScope`). This document describes how they are compared against the
 previous line, `eu.exeris:0.10.2`, and why the comparison is a ladder rather than a three-way.
 
+The same manifest carries a second ladder, the **mainline ladder**, from `eu.exeris:0.11.0` through
+`0.12.0` to the current release `0.13.2` on JDK 25 without preview. It shares arm C with the 0.11
+ladder and is described in [Mainline ladder](#mainline-ladder-0110--0120--0132).
+
 ## Why this is not a three-way comparison
 
 The three coordinates cannot run on the same JVM. Measured from the published jars:
@@ -37,7 +41,7 @@ either.
 
 ## Arms
 
-Eight arms, all running `targets/exeris-community-app` against the same scenario and database. An arm
+Eleven arms, all running `targets/exeris-community-app` against the same scenario and database. An arm
 is identified by the **triple** (staged jar, JDK, preview flag) — four arms share a single staged
 jar, so the jar path alone does not identify a run.
 
@@ -51,13 +55,17 @@ jar, so the jar path alone does not identify a run.
 | D′ | `eu.exeris` 0.11.0 | 28 EA | on | 25 | `…-k0.11.0-r25.jar` |
 | D″ | `eu.exeris` 0.11.0 | 28 EA | on | 28 | `…-k0.11.0-r28p.jar` |
 | E | `eu.exeris.preview` 0.11.0 | 28 EA | on | 28 | `…-kpv0.11.0-r28p.jar` |
+| F | `eu.exeris.preview` 0.11.1 | 28 EA | on | 28 | `…-kpv0.11.1-r28p.jar` |
+| G | `eu.exeris` 0.12.0 | 25 LTS | off | 25 | `…-k0.12.0-r25.jar` |
+| H | `eu.exeris` 0.13.2 | 25 LTS | off | 25 | `…-k0.13.2-r25.jar` |
 
-Arm C is the configuration that actually ships on the LTS. Arm E is the only one carrying Valhalla
-value classes and `StructuredTaskScope`.
+Arm C is the 0.11 configuration that ships on the LTS, and the arm both ladders share. Arms E and F
+are the only ones carrying Valhalla value classes and `StructuredTaskScope`. Arms G and H are the
+later mainline releases under exactly arm C's JDK and flags.
 
 ## Legs
 
-Only these seven pairings are measurements. Everything else mixes variables.
+Only these twelve pairings are measurements. Everything else mixes variables.
 
 | Leg | Isolates | Held constant |
 |---|---|---|
@@ -68,6 +76,11 @@ Only these seven pairings are measurements. Everything else mixes variables.
 | D → D′ | the preview flag alone | byte-identical jar, kernel, JDK |
 | D′ → D″ | app recompiled at release 28 | kernel, JDK, flag |
 | D″ → E | **Valhalla value classes + `StructuredTaskScope`** | app build, JDK, flag |
+| E → F | preview 0.11.0 → 0.11.1 (the JEP 401 carrier sweep) | coordinate, app build, JDK, flag |
+| D″ → F | `eu.exeris` 0.11.0 → `eu.exeris.preview` 0.11.1, measured directly | app build, JDK, flag |
+| C → G | kernel 0.11.0 → 0.12.0 | app bytecode, JDK 25, flag, app's dependency pins |
+| G → H | kernel 0.12.0 → 0.13.2 | app bytecode, JDK 25, flag, app's dependency pins |
+| C → H | kernel 0.11.0 → 0.13.2, measured directly | app bytecode, JDK 25, flag, app's dependency pins |
 
 Three of these are controls rather than headline numbers, and they exist because of effects that are
 easy to misattribute:
@@ -79,6 +92,53 @@ easy to misattribute:
   format is interpreted. That cost belongs to the recompile, not to the preview kernel.
 - **B → C′ (bridge).** Connects the JDK-26 pair to the JDK ladder. A large effect here means the
   ladder legs cannot be chained onto the release delta, and the two halves must be reported apart.
+
+## Mainline ladder: 0.11.0 → 0.12.0 → 0.13.2
+
+Arms C, G and H answer one question: what the mainline kernel version does on the JDK 25 LTS, from
+0.11.0 to the current release. `0.12.0` is the only 0.12.x release and `0.13.2` is the newest 0.13.x
+(Maven Central metadata for `eu.exeris:exeris-kernel-{spi,core,community}` lists 0.12.0, 0.13.0,
+0.13.1 and 0.13.2).
+
+Measured from the published jars:
+
+| Coordinate | Class-file major | Preview classes | Classes (spi / core / community) | Kernel built with | Published to |
+|---|---|---|---|---|---|
+| `eu.exeris` 0.11.0 | 69 | 0 | 285 / 309 / 302 | JDK 25 | GitHub Packages only |
+| `eu.exeris` 0.12.0 | 69 | 0 | 306 / 340 / 366 | JDK 25 | Maven Central |
+| `eu.exeris` 0.13.2 | 69 | 0 | 325 / 388 / 405 | JDK 26 | Maven Central |
+
+All three load on one JDK with one set of flags, so this ladder needs none of the bridge and control
+arms the 0.11 ladder needs. `C → H` is declared and measured as its own leg rather than summed from
+`C → G` and `G → H`, so the headline figure does not inherit two legs' error.
+
+**No application source or wiring differs.** `targets/exeris-community-app` compiles unchanged
+against all three kernels at release 25 without preview, and its 41 class files are byte-identical
+across the three staged jars. The launch command, JVM flags and environment are the same generated
+template for all three arms. At boot all three select and initialise the same four subsystems in the
+same order (`memory → crypto → http → persistence`) and report the same socket backend
+(`mode=auto, active=posix-hybrid, ffmArmed=true`).
+
+**What moves besides the kernel's own classes** — each is named in the manifest's `known_confounds`:
+
+| Difference | 0.11.0 | 0.12.0 | 0.13.2 | Legs affected |
+|---|---|---|---|---|
+| `bcprov-jdk18on` (transitive) | 1.84 | 1.86 | 1.87 | all three |
+| `jctools-core` (transitive, live in the http subsystem) | 4.0.5 | 4.0.7 | 4.0.7 | C → G, C → H |
+| `slf4j-api` (transitive) | 2.0.17 | 2.0.20 | 2.0.20 | C → G, C → H |
+| Kernel's build JDK (`Build-Jdk-Spec`) | 25 | 25 | 26 | G → H, C → H |
+| Subsystems in the registry (discovered, not initialised) | 10 | 12 (+`websocket`, `storage`) | 12 | C → G, C → H |
+| Schema migrations shipped | 6 | 6 | 7 (+`V0.13.0__add_event_isolation_ordinal`, events subsystem) | G → H, C → H |
+
+The application's own pins — `jackson-databind` 3.1.1, `HikariCP` 6.2.1, `postgresql` 42.7.5 — are the
+same in all three jars. That keeps each leg single-variable, and it also means no arm runs the
+dependency set its kernel's BOM manages (jackson 3.1.1 / 3.2.3 / 3.3.0, HikariCP 7.0.2 / 7.1.0 / 7.1.0,
+postgresql 42.7.11 / 42.7.13 / 42.7.14). A figure from these legs describes the kernel under the
+benchmark app's pins.
+
+Defaults that live in kernel code and are not printed at boot are not verified equal by anything
+here. The three arms receive the same environment; a default that changed between versions is part
+of that leg's kernel delta and is reported as such.
 
 ## Workload contracts
 
@@ -102,7 +162,8 @@ at another contract's path.
 ## Running it
 
 ```bash
-# 1. Build and stage the five app variants (verifies class-file version and preview bit of each)
+# 1. Build and stage the eight app variants. Each staged jar is verified: class-file version and
+#    preview bit of the app's and of the shaded kernel's classes, and the kernel's version stamp.
 scripts/build-kernel-version-axis-jars.sh
 
 # 2. Regenerate driver wiring from the manifest; --check asserts no drift
@@ -123,8 +184,63 @@ scripts/run-kernel-version-axis-campaign.sh --contracts heavy --repeats 3
 
 JDK locations are overridden with `JDK25_HOME`, `JDK26_HOME`, `JDK28_HOME`. On the perf box these are
 `/opt/jdk25` (Temurin 25.0.4+7 LTS), `/opt/jdk26` (Temurin 26.0.1+8) and `/opt/jdk28` (28-ea+10-569).
-Every contract for this scenario requires `required_profile=perf-box-amd64`, so the comparative stage
-only runs there; steps 1–3 run anywhere.
+The perf-box contracts require `required_profile=perf-box-amd64`, so their comparative stage only
+runs there; steps 1–3 run anywhere. A profile with `execution_class` exploratory has its own execution path and the
+`fixed_contract_lab_*` contracts, described below.
+
+### The mainline ladder alone
+
+Arms C, G and H need JDK 25 only, so the mainline ladder runs on a host without JDK 26 or 28:
+
+```bash
+# 1. Three jars. k0.12.0-r25 and k0.13.2-r25 resolve from Maven Central and need no GitHub Packages
+#    credentials; k0.11.0-r25 resolves from GitHub Packages and does.
+scripts/build-kernel-version-axis-jars.sh k0.11.0-r25 k0.12.0-r25 k0.13.2-r25
+
+# 2. Boot-verify the arms of the three legs (a leg selects both of its arms)
+scripts/verify-kernel-version-axis-boot.sh "C->G" "G->H" "C->H"
+
+# 3. The campaign, verifying only the arms it runs
+scripts/run-kernel-version-axis-campaign.sh --legs "C->G,G->H,C->H" --boot-verify-scope selected
+```
+
+The staged jars verified on the development host were compiled by
+`OpenJDK 25.0.5.1+2-1-24.04.1-Ubuntu`. The build prints the compiling JDK's full build string for
+every variant; keep that line with the campaign.
+
+Wall-clock for the three legs: 4 h on `light` and 36 min on `heavy` per repeat.
+
+### Hardware profile
+
+The campaign takes its hardware profile from the environment — `BENCHMARK_HARDWARE_PROFILE`, else
+`HARDWARE_PROFILE`, else `perf-box-amd64` — and one campaign directory holds one profile:
+
+| Profile | Default output directory |
+|---|---|
+| `perf-box-amd64` | `results/raw/kernel-version-axis/<timestamp>-campaign` |
+| any other, e.g. `lab-pve-vm-amd64` | `results/raw/kernel-version-axis/<profile>/<timestamp>-campaign` |
+
+For a profile other than `perf-box-amd64` an explicit `--output-dir` must carry the profile id as a
+path component, and a directory that already holds another profile's campaign is refused. The
+campaign writes the profile to `campaign-hardware-profile.json`.
+`scripts/summarize-kernel-version-axis.sh` reads the profile from that file and from every step's
+result documents and **exits 3 without printing a delta** if they name more than one profile. Trials
+of one leg on two machines are two results: they are never pooled, and never rows of one table.
+
+The comparative stage runs only where `scripts/run-comparative.sh` accepts the profile: each
+contract's `required_profile` must equal it, and the campaign checks that before anything boots.
+
+A profile with `execution_class` exploratory (`lab-pve-vm-amd64`,
+`tools/bench/lib/hardware-profile-policy.sh`) does not use `run-comparative.sh`. The campaign measures
+each arm of a step with `scripts/run-entity-read-by-id.sh --target-arm`, one arm running at a time,
+A/B then B/A, with the roles on separate hosts, under the `fixed_contract_lab_*` contracts. It is
+limited to legs whose arms are JDK 25 without preview (`C->G`, `G->H`, `C->H`). A step records
+`exploratory-step.json`; a leg step also writes `stage7-gate-report.csv`, `stage7-gate-summary.json`,
+`claim-status.json` and `rejection-codes.json`, and no `comparative-result.json`. `claim-status.json`
+is `comparison_eligible` only when every gate passes. `summarize` pools those steps and prints leg
+deltas under the header "within-profile leg deltas, exploratory campaign, not a published claim";
+they license no published claim, baseline or cross-runtime statement. Procedure:
+[lab-pve-campaign-runbook.md](lab-pve-campaign-runbook.md).
 
 **Wall-clock.** Both targets are measured sequentially, so one comparative invocation costs
 `2 × (warmup + duration)`: 40 min on `light`, 6 min on `heavy`. Across 7 legs × 2 orders that is
@@ -147,9 +263,11 @@ jdbc:postgresql://localhost:5432/benchmark_db?prepareThreshold=1&defaultRowFetch
 ### Eligibility is read from the verdict, not the exit code
 
 `run-comparative.sh` can exit 0 on a step whose `claim-status.json` is `non_eligible` — the gates
-passed but a precondition did not. The campaign reads `claim_status` after every step and counts
-anything other than `comparison_eligible` as a failure, so a run cannot be reported complete while
-banking steps whose comparative math is invalid.
+passed but a precondition did not. The campaign reads `claim_status` after every step run through
+`run-comparative.sh`, and after every real-contract leg step of the exploratory path below, and
+counts anything other than `comparison_eligible` as a failure, so a run cannot be reported complete
+while banking steps whose comparative math is invalid. A usable debug-contract or single-arm step of
+the exploratory path is not a failed step.
 
 The campaign runs each leg in both orders (A/B and B/A) per repeat, and **refuses any pair that is
 not a declared leg**. The same discipline is registered in the scenario's
@@ -237,6 +355,16 @@ Add the same before quoting any RSS number from this axis.
   Temurin 26.0.1. The same jar serves both arms of every leg, so this cannot bias a leg — but it does
   mean the artifacts are not reproducible from the perf box alone without the same build inputs.
 
+- **Mainline ladder: transitive versions move with the kernel.** `bcprov-jdk18on`, `jctools-core`
+  and `slf4j-api` come from the kernel's POM and change inside the kernel legs (table under
+  [Mainline ladder](#mainline-ladder-0110--0120--0132)). `jctools-core` is live in the measured
+  process, so `C → G` and `C → H` are "kernel 0.11.0 with jctools 4.0.5" against "a later kernel
+  with jctools 4.0.7", and no arm separates the two.
+- **Mainline ladder: the kernel's build JDK moves at 0.13.2** (JDK 25 → 26, same class-file major
+  69), and the arms run the benchmark app's dependency pins rather than each release's BOM.
+- **Hardware profile is a dataset boundary.** The JDK 25 build differs per host, so a leg's two arms
+  share a JDK build only within one profile.
+
 ## Reporting rules
 
 - The end-to-end 0.10.2 → preview/0.11.0 figure is **a sum of legs, never a measured pair**. Publish
@@ -246,3 +374,7 @@ Add the same before quoting any RSS number from this axis.
 - Do not call arm E's delta "Valhalla" without the flag tax and recompile tax subtracted — those are
   legs `D → D′` and `D′ → D″`, and they are part of what a user adopting the preview line pays.
 - This is a within-tier, within-exeris ladder. No arm here is a cross-runtime number.
+- Report `C → G`, `G → H` and `C → H` as kernel-version deltas "with the transitive versions the
+  kernel carries", never as the effect of a single change. `C → H` is the measured figure; the sum
+  of `C → G` and `G → H` is a cross-check on it, not a substitute.
+- State the hardware profile on every row. Results of two profiles go in separate tables.

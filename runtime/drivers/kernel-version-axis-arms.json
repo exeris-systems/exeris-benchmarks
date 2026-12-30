@@ -4,12 +4,13 @@
   "tier": "community",
   "comparison_axis": "within-tier",
   "track_family": "exploratory",
-  "description": "Kernel-line axis for the 0.11 release: eu.exeris:0.10.2 vs eu.exeris:0.11.0 vs eu.exeris.preview:0.11.0. The three coordinates cannot share a JDK, so the axis is run as a ladder in which every leg moves exactly one variable.",
+  "description": "Kernel-line axis. Two ladders share the bridge arm C. The 0.11 ladder compares eu.exeris:0.10.2, eu.exeris:0.11.0 and the eu.exeris.preview line; those coordinates cannot share a JDK, so it is run as a ladder in which every leg moves exactly one variable. The mainline ladder continues from arm C through eu.exeris:0.12.0 to eu.exeris:0.13.2 on JDK 25 without preview, where the kernel version is the only thing the build changes.",
   "why_a_ladder": [
     "Class-file version plus the preview bit pin each kernel coordinate to a JDK: 0.10.2 is major 70 with 9/285 preview classes (JDK 26 only), mainline 0.11.0 is major 69 with no preview classes (JDK 25 through 28), preview/0.11.0 is major 72 with 95/306 preview classes (JDK 28 EA only).",
     "A direct 0.10.2 vs preview/0.11.0 comparison therefore moves kernel version, JDK, and language/runtime feature set at once, and no part of the difference can be attributed.",
     "Mainline 0.11.0 is the only coordinate that loads on more than one JDK, which makes it the bridge arm. Every leg below holds everything constant except the named variable.",
-    "The public SPI of mainline and preview 0.11.0 is identical apart from four records that become value class (TlsHandshakeResult, TlsShutdownResult, EventEngineStats, MemoryStats), so no application source differs across any arm."
+    "The public SPI of mainline and preview 0.11.0 is identical apart from four records that become value class (TlsHandshakeResult, TlsShutdownResult, EventEngineStats, MemoryStats), so no application source differs across any arm.",
+    "Mainline 0.11.0, 0.12.0 and 0.13.2 are all class-file major 69 with no preview classes, so arms C, G and H run on one JDK 25 with one set of JVM flags. 0.12.0 is the only 0.12.x release and 0.13.2 the newest 0.13.x. The application compiles unchanged against all three and its 41 class files are byte-identical across the three staged jars, so the legs C->G, G->H and C->H carry no application-source or wiring difference; what does move with the kernel version is listed under known_confounds."
   ],
   "arms": [
     {
@@ -128,6 +129,32 @@
       "enable_preview_flag": true,
       "app_compiler_release": 28,
       "role": "the preview kernel with the carrier sweep: 159 JEP 401 value classes (157 value records plus RouteRequirement and CoreSslHandles) against E's six. Unlike E's six, these sit on the measured request path - HttpRequest, HttpResponse, HttpHeader, HttpStatus, RouteMatch, PathTemplate, Http1RequestParser, ReadResult, NativeTcpStreamPendingWrite, RequestPersistenceSession. There is no mainline 0.11.1: this version exists only under eu.exeris.preview."
+    },
+    {
+      "arm": "G",
+      "target_id": "exeris-k0120-j25",
+      "port": 9029,
+      "staged_jar": "targets/_staging/exeris-community-app-k0.12.0-r25.jar",
+      "kernel_group_id": "eu.exeris",
+      "kernel_version": "0.12.0",
+      "jdk_feature": 25,
+      "jdk_home_var": "JDK25_HOME",
+      "enable_preview_flag": false,
+      "app_compiler_release": 25,
+      "role": "mainline 0.12.0 on the JDK 25 LTS, no preview: identical app source, app release, JDK and JVM flags as C, only the kernel version moves. 0.12.0 is the only 0.12.x release."
+    },
+    {
+      "arm": "H",
+      "target_id": "exeris-k0132-j25",
+      "port": 9030,
+      "staged_jar": "targets/_staging/exeris-community-app-k0.13.2-r25.jar",
+      "kernel_group_id": "eu.exeris",
+      "kernel_version": "0.13.2",
+      "jdk_feature": 25,
+      "jdk_home_var": "JDK25_HOME",
+      "enable_preview_flag": false,
+      "app_compiler_release": 25,
+      "role": "the current release: mainline 0.13.2 on the JDK 25 LTS, no preview. Identical app source, app release, JDK and JVM flags as C and G, only the kernel version moves."
     }
   ],
   "legs": [
@@ -184,12 +211,37 @@
       "isolates": "kernel coordinate eu.exeris:0.11.0 -> eu.exeris.preview:0.11.1 (StructuredTaskScope + the full carrier sweep)",
       "held_constant": "app build, JDK (28), preview flag (on)",
       "claim": "distributed line vs the full preview line - the headline figure for adopting the preview coordinate. Measured directly rather than summed from D-double-prime->E and E->F, so it does not inherit either leg's error."
+    },
+    {
+      "leg": "C->G",
+      "isolates": "kernel version 0.11.0 -> 0.12.0, with the transitive versions its POM carries (bcprov-jdk18on 1.84 -> 1.86, jctools-core 4.0.5 -> 4.0.7, slf4j-api 2.0.17 -> 2.0.20)",
+      "held_constant": "app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8)",
+      "claim": "the 0.12 release delta on the LTS"
+    },
+    {
+      "leg": "G->H",
+      "isolates": "kernel version 0.12.0 -> 0.13.2, with the transitive version its POM carries (bcprov-jdk18on 1.86 -> 1.87)",
+      "held_constant": "app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8)",
+      "claim": "the 0.13 line delta on the LTS (0.13.0, 0.13.1 and 0.13.2 together)"
+    },
+    {
+      "leg": "C->H",
+      "isolates": "kernel version 0.11.0 -> 0.13.2, with the transitive versions its POM carries (bcprov-jdk18on 1.84 -> 1.87, jctools-core 4.0.5 -> 4.0.7, slf4j-api 2.0.17 -> 2.0.20)",
+      "held_constant": "app source and app bytecode (41 byte-identical class files, release 25), JDK (25), preview flag (off), JVM flags, the app's own dependency pins (jackson-databind 3.1.1, HikariCP 6.2.1, postgresql 42.7.5, nimbus-jose-jwt 9.41.2, neo4j-java-driver 5.28.8)",
+      "claim": "mainline 0.11.0 vs the current release - the headline figure for the mainline ladder. Measured directly rather than summed from C->G and G->H, so it does not inherit either leg's error."
     }
   ],
   "known_confounds": [
     "JDK 28 is an early-access build (28-ea+10-569) and JDK 25/26 are GA. EA builds may carry diagnostics and JIT tuning that GA does not, so every leg crossing into JDK 28 inherits an EA-vs-GA difference that no arm here can separate out.",
     "Arm A is the only one whose staged jar shades a kernel with preview class files at major 70; it cannot be moved to any other JDK, so the release delta is only ever measurable at JDK 26.",
     "Community persistence is JDBC over HikariCP, so on a DB-bound contract most of the response time is Postgres and kernel-internal effects compress. Read the light contract and the agent-free scenarios before the aggregate read.",
-    "The E->F patch is not modifier-only. Alongside the 159 value-class declarations it carries a FileSink shutdown fix (the poison pill was compared by identity, which value semantics breaks) and removes a compareAndSet on a record in CommunityRotatingKeySet. Both are off the measured cleartext read path - telemetry is disabled in the run env and key rotation is not on the entity-read path - but neither is nothing, so E->F is 'preview 0.11.0 -> 0.11.1', not 'the value modifier'."
+    "The E->F patch is not modifier-only. Alongside the 159 value-class declarations it carries a FileSink shutdown fix (the poison pill was compared by identity, which value semantics breaks) and removes a compareAndSet on a record in CommunityRotatingKeySet. Both are off the measured cleartext read path - telemetry is disabled in the run env and key rotation is not on the entity-read path - but neither is nothing, so E->F is 'preview 0.11.0 -> 0.11.1', not 'the value modifier'.",
+    "Legs C->G, G->H, C->H - transitive dependencies move with the kernel version. The kernel POM brings its own versions of three libraries that the application does not pin, so they change inside the same leg as the kernel: bcprov-jdk18on 1.84 (0.11.0) -> 1.86 (0.12.0) -> 1.87 (0.13.2), jctools-core 4.0.5 (0.11.0) -> 4.0.7 (0.12.0 and 0.13.2), slf4j-api 2.0.17 (0.11.0) -> 2.0.20 (0.12.0 and 0.13.2). jctools is live in the measured process - org.jctools.util.UnsafeAccess is initialised while the http subsystem starts in all three arms - so C->G and C->H are 'kernel 0.11.0 plus jctools 4.0.5' against 'a later kernel plus jctools 4.0.7', and no arm separates the two. Every other resolved runtime dependency is the same version in all three jars.",
+    "Legs C->G, G->H, C->H - the application's own pins are held constant, which keeps each leg single-variable but means no arm runs the dependency set its kernel's BOM manages. The app pins jackson-databind 3.1.1, HikariCP 6.2.1 and postgresql 42.7.5 in all three jars; the kernel BOM manages jackson 3.1.1 / 3.2.3 / 3.3.0, HikariCP 7.0.2 / 7.1.0 / 7.1.0 and postgresql 42.7.11 / 42.7.13 / 42.7.14 for 0.11.0 / 0.12.0 / 0.13.2. A figure from these legs describes the kernel under the benchmark app's pins, not a 0.12.0 or 0.13.2 application built from that release's BOM.",
+    "Legs G->H and C->H - the kernel's own build JDK moves. The published 0.11.0 and 0.12.0 jars record Build-Jdk-Spec 25 and the 0.13.2 jars record Build-Jdk-Spec 26; all three emit class-file major 69 with no preview classes. A javac difference in the kernel's bytecode is therefore part of 'kernel 0.13.2' and cannot be separated from its source changes.",
+    "Legs C->G and C->H - the kernel's subsystem registry grows from 10 entries (0.11.0) to 12 (0.12.0 and 0.13.2: websocket and storage are added). The measured arms select and initialise the same four subsystems in the same order in all three versions (memory -> crypto -> http -> persistence) and log the same socket backend line (mode=auto, active=posix-hybrid, ffmArmed=true), so the added subsystems are discovered but never initialised. Defaults that live in kernel code and are not printed at boot are not verified equal by anything here: the three arms receive the same environment, and a default that changed between versions is part of that leg's kernel delta.",
+    "Leg G->H and C->H - 0.13.2 ships one more schema migration than 0.11.0 and 0.12.0 (V0.13.0__add_event_isolation_ordinal, for the events subsystem). The events subsystem is not initialised by these arms and all three boot and serve both contracts against the same seeded schema.",
+    "Arm C - eu.exeris:0.11.0 is published to GitHub Packages only; 0.12.0 and 0.13.2 are on Maven Central. The staged jar of arm C cannot be rebuilt without GitHub Packages credentials, the other two can. From 0.12.0 the kernel jars also declare an Automatic-Module-Name (eu.exeris.kernel.spi / .core / .community); every arm runs from one shaded jar on the classpath, so the module name is not in effect.",
+    "Hardware profile is a dataset boundary, not a variable of any leg. A campaign records one hardware profile, results of a profile other than perf-box-amd64 are written under results/raw/kernel-version-axis/<profile>/, and scripts/summarize-kernel-version-axis.sh refuses a trial set that spans two profiles. The JDK 25 build is per host (the perf box, a development host and the lab guests each carry their own), so a leg's two arms share a JDK build only within one profile; a leg measured on two profiles is two results, never one pooled result and never rows of one table."
   ]
 }

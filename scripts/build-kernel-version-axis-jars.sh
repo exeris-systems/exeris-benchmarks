@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build and stage the app artifacts for the kernel-version axis
-# (0.10.2 vs 0.11.0 vs preview/0.11.0 vs preview/0.11.1).
+# (0.10.2 vs 0.11.0 vs preview/0.11.0 vs preview/0.11.1, and mainline 0.11.0 -> 0.12.0 -> 0.13.2).
 #
-# WHY SIX JARS FOR ONE APP
+# WHY EIGHT JARS FOR ONE APP
 # The three kernel coordinates are not interchangeable at runtime. Class-file major version plus
 # the preview bit pin each one to a JDK:
 #
@@ -10,6 +10,8 @@
 #   eu.exeris:0.11.0          major 69,  0     preview classes  -> JDK 25/26/27/28, no flag
 #   eu.exeris.preview:0.11.0  major 72, 95/306 preview classes  -> JDK 28 EA only, +preview
 #   eu.exeris.preview:0.11.1  major 72, preview classes         -> JDK 28 EA only, +preview
+#   eu.exeris:0.12.0          major 69,  0     preview classes  -> JDK 25 and up, no flag
+#   eu.exeris:0.13.2          major 69,  0     preview classes  -> JDK 25 and up, no flag
 #
 # There is no mainline 0.11.1. The preview line advanced alone, for a change the distributed line
 # does not carry, so 0.11.1 can only ever appear on the preview side of a leg.
@@ -30,13 +32,32 @@
 #   exeris-community-app-kpv0.11.1-r28p.jar F             E vs F: coordinate, JDK, flag and app
 #                                                                 build all held; the 159 JEP 401
 #                                                                 value carriers are the variable
+#   exeris-community-app-k0.12.0-r25.jar    G             C vs G vs H: app source, release 25,
+#   exeris-community-app-k0.13.2-r25.jar    H                     JDK 25 and no flag held; the
+#                                                                 kernel version moves, and with it
+#                                                                 the three transitive versions the
+#                                                                 kernel POM carries (see
+#                                                                 known_confounds in the manifest)
+#
+# The mainline ladder 0.11.0 -> 0.12.0 -> 0.13.2 needs only JDK 25: arms C, G and H are three jars
+# built from one unchanged source tree at release 25 without preview. 0.12.0 is the only 0.12.x
+# release; 0.13.2 is the newest 0.13.x.
+#
+# WHERE EACH KERNEL RESOLVES FROM
+# eu.exeris 0.10.x / 0.11.x and every eu.exeris.preview version are on GitHub Packages only.
+# eu.exeris 0.12.0 and later are on Maven Central. A Central variant builds with no GitHub
+# credentials at all - Maven asks GitHub Packages first, is refused, and falls through to Central.
 #
 # The staged jar is verified after each build: class-file version and preview bit of the app's own
 # classes AND of the shaded kernel classes must match what the arm claims. A build that silently
 # produced the wrong target would otherwise give the campaign several numbers for one binary, pass
 # every gate, and report a version effect that does not exist.
 #
-# Usage: scripts/build-kernel-version-axis-jars.sh [arm-id ...]      (default: all)
+# Usage: scripts/build-kernel-version-axis-jars.sh [--verify-only] [variant ...]     (default: all)
+#   variant is the staged jar's name part, e.g. k0.11.0-r25 k0.12.0-r25 k0.13.2-r25
+#   --verify-only  run the class-file verification on the already staged jars of the named variants
+#                  and build nothing: no JDK, Maven or token needed, only python3. For a host that
+#                  receives the jars by copy (check them with sha256sum -c first).
 
 set -euo pipefail
 
@@ -68,13 +89,16 @@ JDK28_HOME="${JDK28_HOME:-$HOME/Pobrane/openjdk-28-ea+10_linux-x64_bin/jdk-28}"
 # variant : jdk_home_var : release : enablePreview : kernel_groupId : kernel_version
 #         : expected_app_major : app_preview ("none" | "some") : min_jdk
 #         : preview_pinned_jdk ("-" = jar carries no preview classes)
+#         : kernel_source ("gpr" = GitHub Packages only, credentials required | "central")
 VARIANTS=(
-  "k0.10.2-r26p:JDK26_HOME:26:true:eu.exeris:0.10.2:70:none:26:26"
-  "k0.11.0-r26p:JDK26_HOME:26:true:eu.exeris:0.11.0:70:none:26:-"
-  "k0.11.0-r25:JDK25_HOME:25:false:eu.exeris:0.11.0:69:none:25:-"
-  "k0.11.0-r28p:JDK28_HOME:28:true:eu.exeris:0.11.0:72:some:28:28"
-  "kpv0.11.0-r28p:JDK28_HOME:28:true:eu.exeris.preview:0.11.0:72:some:28:28"
-  "kpv0.11.1-r28p:JDK28_HOME:28:true:eu.exeris.preview:0.11.1:72:some:28:28"
+  "k0.10.2-r26p:JDK26_HOME:26:true:eu.exeris:0.10.2:70:none:26:26:gpr"
+  "k0.11.0-r26p:JDK26_HOME:26:true:eu.exeris:0.11.0:70:none:26:-:gpr"
+  "k0.11.0-r25:JDK25_HOME:25:false:eu.exeris:0.11.0:69:none:25:-:gpr"
+  "k0.11.0-r28p:JDK28_HOME:28:true:eu.exeris:0.11.0:72:some:28:28:gpr"
+  "kpv0.11.0-r28p:JDK28_HOME:28:true:eu.exeris.preview:0.11.0:72:some:28:28:gpr"
+  "kpv0.11.1-r28p:JDK28_HOME:28:true:eu.exeris.preview:0.11.1:72:some:28:28:gpr"
+  "k0.12.0-r25:JDK25_HOME:25:false:eu.exeris:0.12.0:69:none:25:-:central"
+  "k0.13.2-r25:JDK25_HOME:25:false:eu.exeris:0.13.2:69:none:25:-:central"
 )
 
 log() { echo "[build-axis] $*"; }
@@ -84,7 +108,7 @@ verify_staged_jar() {
   local jar="$1" expected_app_major="$2" app_preview="$3" min_jdk="$4" preview_pinned_jdk="$5" kernel_group="$6" kernel_version="$7"
 
   python3 - "$jar" "$expected_app_major" "$app_preview" "$min_jdk" "$preview_pinned_jdk" "$kernel_group" "$kernel_version" <<'PY'
-import sys, zipfile, struct, collections
+import sys, zipfile, struct, collections, re
 
 jar, want_app_major, want_app_preview, want_min_jdk, want_preview_jdk, kernel_group, kernel_version = sys.argv[1:8]
 want_app_major = int(want_app_major)
@@ -93,8 +117,9 @@ want_preview_jdk = None if want_preview_jdk == "-" else int(want_preview_jdk)
 
 z = zipfile.ZipFile(jar)
 # App classes carry the --release the build was asked for. The shaded kernel classes carry whatever
-# the dependency shipped - and it is those, not the app build, that pin the arm to a JDK.
-app, kernel = collections.Counter(), collections.Counter()
+# the dependency shipped - and it is those, not the app build, that pin the arm to a JDK. Third-party
+# classes shaded alongside them are counted separately so the kernel line reports the kernel alone.
+app, kernel, third_party = collections.Counter(), collections.Counter(), collections.Counter()
 for info in z.infolist():
     if not info.filename.endswith(".class"):
         continue
@@ -102,13 +127,35 @@ for info in z.infolist():
     if len(head) < 8:
         continue
     minor, major = struct.unpack(">HH", head[4:8])
-    bucket = app if info.filename.startswith("eu/exeris/benchmarks/") else kernel
+    if info.filename.startswith("eu/exeris/benchmarks/"):
+        bucket = app
+    elif info.filename.startswith("eu/exeris/kernel/"):
+        bucket = kernel
+    else:
+        bucket = third_party
     bucket[(major, minor == 0xFFFF)] += 1
 
-everything = app + kernel
+everything = app + kernel + third_party
 problems = []
 if not app:
     problems.append("no application classes found in jar")
+if not kernel:
+    problems.append("no eu/exeris/kernel/ classes found in jar; the kernel was not shaded in")
+
+# The kernel stamps its own version into exeris-kernel.properties at build time. Class-file versions
+# cannot tell two kernels of one line apart - 0.11.0, 0.12.0 and 0.13.2 are all major 69 without
+# preview classes - so the stamp is what proves WHICH kernel this jar shades. It is asserted for the
+# eu.exeris coordinate, whose stamp equals the published version; for any other groupId it is
+# reported only.
+stamp = None
+if "exeris-kernel.properties" in z.namelist():
+    found = re.search(r"^kernel\.version=(.*)$", z.read("exeris-kernel.properties").decode("utf-8", "replace"), re.M)
+    stamp = found.group(1).strip() if found else None
+if kernel_group == "eu.exeris":
+    if stamp is None:
+        problems.append("shaded kernel carries no kernel.version stamp (exeris-kernel.properties)")
+    elif stamp != kernel_version:
+        problems.append(f"shaded kernel is stamped {stamp}, variant declares {kernel_version}")
 
 for (major, preview), count in app.items():
     if major != want_app_major:
@@ -141,7 +188,9 @@ def fmt(counter):
 
 print(f"    app classes    : {fmt(app)}")
 print(f"    kernel classes : {fmt(kernel)}")
+print(f"    other shaded   : {fmt(third_party)}")
 print(f"    kernel pinned  : {kernel_group}:{kernel_version}")
+print(f"    kernel stamp   : {stamp or 'absent'}")
 if actual_preview_jdk is not None:
     print(f"    runtime contract: JDK {actual_preview_jdk} EXACTLY, preview flag REQUIRED")
 else:
@@ -156,27 +205,37 @@ PY
 
 build_variant() {
   local spec="$1"
-  IFS=':' read -r name jdk_var release preview group version exp_app_major app_preview min_jdk preview_pinned_jdk <<< "$spec"
+  IFS=':' read -r name jdk_var release preview group version exp_app_major app_preview min_jdk preview_pinned_jdk kernel_source <<< "$spec"
 
   local jdk_home="${!jdk_var}"
   [[ -x "$jdk_home/bin/javac" ]] || die "no javac at $jdk_home (set $jdk_var); required by variant $name"
 
   local staged="${STAGING}/exeris-community-app-${name}.jar"
 
-  log "building ${name}: release ${release}, preview=${preview}, ${group}:${version}"
+  log "building ${name}: release ${release}, preview=${preview}, ${group}:${version} (kernel from ${kernel_source})"
   log "  javac: $("$jdk_home/bin/javac" -version 2>&1)"
+  # The exact build that compiled the app is part of the arm's provenance; `javac -version` alone
+  # drops the build number and the vendor.
+  log "  jdk  : $("$jdk_home/bin/java" -version 2>&1 | sed -n '2p')"
 
-  # eu.exeris* lives on GitHub Packages. Resolving without these credentials silently falls
-  # back to Central and only succeeds for versions already cached in ~/.m2.
+  # A "gpr" kernel lives on GitHub Packages only. Resolving it without credentials silently falls
+  # back to Central and only succeeds for versions already cached in ~/.m2. A "central" kernel
+  # needs no credentials, so an unset token must not block its build.
   local -a mvn_settings=()
   if [[ -f "$GPR_SETTINGS" ]]; then
-    mvn_settings=(-s "$GPR_SETTINGS")
     # Only demand the env vars when the settings file actually interpolates them. The
     # perf-box copy carries literal credentials instead, and failing it for an unset
     # GITHUB_TOKEN would block a build that needs no such variable.
     if grep -q "env.GITHUB_TOKEN" "$GPR_SETTINGS"; then
-      [[ -n "${GITHUB_TOKEN:-}" ]] || die "$GPR_SETTINGS interpolates \${env.GITHUB_TOKEN} but it is unset; eu.exeris* resolves from GitHub Packages, not Central"
-      : "${GITHUB_ACTOR:?GITHUB_ACTOR is unset (GitHub Packages needs a username alongside the token)}"
+      if [[ "$kernel_source" == "gpr" ]]; then
+        [[ -n "${GITHUB_TOKEN:-}" ]] || die "$GPR_SETTINGS interpolates \${env.GITHUB_TOKEN} but it is unset; ${group}:${version} resolves from GitHub Packages, not Central"
+        : "${GITHUB_ACTOR:?GITHUB_ACTOR is unset (GitHub Packages needs a username alongside the token)}"
+        mvn_settings=(-s "$GPR_SETTINGS")
+      elif [[ -n "${GITHUB_TOKEN:-}" && -n "${GITHUB_ACTOR:-}" ]]; then
+        mvn_settings=(-s "$GPR_SETTINGS")
+      fi
+    else
+      mvn_settings=(-s "$GPR_SETTINGS")
     fi
   fi
 
@@ -200,6 +259,23 @@ build_variant() {
   echo ""
 }
 
+VERIFY_ONLY=0
+if [[ "${1:-}" == "--verify-only" ]]; then
+  VERIFY_ONLY=1
+  shift
+  command -v python3 >/dev/null 2>&1 || die "--verify-only needs python3"
+fi
+
+verify_variant() {
+  local spec="$1"
+  IFS=':' read -r name jdk_var release preview group version exp_app_major app_preview min_jdk preview_pinned_jdk kernel_source <<< "$spec"
+  local staged="${STAGING}/exeris-community-app-${name}.jar"
+  [[ -f "$staged" ]] || die "no staged jar ${staged} to verify"
+  log "verifying ${staged}"
+  verify_staged_jar "$staged" "$exp_app_major" "$app_preview" "$min_jdk" "$preview_pinned_jdk" "$group" "$version" \
+    || die "staged artifact for $name failed class-file verification"
+}
+
 selected=("$@")
 built=0
 for spec in "${VARIANTS[@]}"; do
@@ -209,9 +285,17 @@ for spec in "${VARIANTS[@]}"; do
     for s in "${selected[@]}"; do [[ "$s" == "$name" ]] && match=1; done
     [[ $match -eq 1 ]] || continue
   fi
-  build_variant "$spec"
+  if [[ $VERIFY_ONLY -eq 1 ]]; then
+    verify_variant "$spec"
+  else
+    build_variant "$spec"
+  fi
   built=$((built + 1))
 done
 
 [[ $built -gt 0 ]] || die "no variants matched: ${selected[*]:-<none>}"
+if [[ $VERIFY_ONLY -eq 1 ]]; then
+  log "verified ${built} staged variant(s) under ${STAGING}/; nothing was built"
+  exit 0
+fi
 log "staged ${built} variant(s) under ${STAGING}/"

@@ -205,6 +205,8 @@ elif path == ".fairness_attestations.protocol_mode_equivalent":
   val = data.get("fairness_attestations", {}).get("protocol_mode_equivalent", "")
 elif path == ".fairness_attestations.target_scope_equivalent":
   val = data.get("fairness_attestations", {}).get("target_scope_equivalent", "")
+elif path == ".hardware_profile":
+  val = data.get("hardware_profile", "")
 elif path == ".connectivity":
   val = data.get("connectivity", "")
 elif path == ".driver":
@@ -307,6 +309,13 @@ if [[ "$target_mode" == "multi" ]]; then
     fi
   fi
 fi
+
+# A guided run is a direct run: under a profile with execution_class exploratory it cannot be comparison_eligible.
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/tools/bench/lib/hardware-profile-policy.sh"
+hardware_profile="$(read_scalar '.hardware_profile')"
+assert_claim_scope_allowed_for_profile "$hardware_profile" "$claim_scope" \
+  || fail "Semantic check failed: hardware_profile=${hardware_profile} cannot use claim_scope=${claim_scope}"
 
 if [[ "$run_type" == "exploratory" && "$claim_scope" == "comparison_eligible" ]]; then
   fail "Semantic check failed: run_type=exploratory cannot use claim_scope=comparison_eligible"

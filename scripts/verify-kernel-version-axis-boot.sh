@@ -18,7 +18,10 @@
 #      the jar path alone cannot tell them apart and a mis-launch would report several numbers for
 #      one configuration while every gate passed.
 #
-# Usage: scripts/verify-kernel-version-axis-boot.sh [arm-target-id ...]     (default: all)
+# Usage: scripts/verify-kernel-version-axis-boot.sh [selector ...]     (default: all arms)
+#   selector is an arm letter (C), a target id (exeris-k0110-j25) or a declared leg (C->G), which
+#   selects both of its arms. The mainline ladder needs JDK 25 only:
+#     scripts/verify-kernel-version-axis-boot.sh "C->G" "G->H" "C->H"
 
 set -uo pipefail
 
@@ -56,20 +59,25 @@ read_arms() {
 import json, sys
 manifest = json.load(open(sys.argv[1]))
 wanted = set(sys.argv[2:])
-# Accept the arm letter as well as the target id, and refuse an argument that matches neither.
-# A selector that silently matches nothing used to print "0 passed, 0 failed - cleared for a
-# campaign", which is the exact opposite of what this script exists to say.
+# Accept the arm letter, the target id, or a declared leg (both of its arms), and refuse an
+# argument that matches none of them. A selector that silently matches nothing would print
+# "0 passed, 0 failed - cleared for a campaign", which is the exact opposite of what this script
+# exists to say.
 by_arm = {a["arm"]: a["target_id"] for a in manifest["arms"]}
 ids = {a["target_id"] for a in manifest["arms"]}
+legs = {leg["leg"] for leg in manifest["legs"]}
 resolved = set()
 for w in wanted:
     if w in ids:
         resolved.add(w)
     elif w in by_arm:
         resolved.add(by_arm[w])
+    elif w in legs:
+        first, second = w.split("->")
+        resolved.update((by_arm[first], by_arm[second]))
     else:
-        sys.exit("unknown arm selector '%s'; known arms: %s (ids: %s)"
-                 % (w, ", ".join(sorted(by_arm)), ", ".join(sorted(ids))))
+        sys.exit("unknown selector '%s'; known arms: %s (ids: %s; legs: %s)"
+                 % (w, ", ".join(sorted(by_arm)), ", ".join(sorted(ids)), ", ".join(sorted(legs))))
 for a in manifest["arms"]:
     if resolved and a["target_id"] not in resolved:
         continue
@@ -208,6 +216,14 @@ verify_arm() {
   fi
 }
 
+# Resolve the selection before anything boots. An unknown selector ends the run here with the
+# resolver's own message rather than as an empty arm list.
+ARMS_TSV="$(mktemp)"
+trap 'rm -f "$ARMS_TSV"' EXIT
+if ! read_arms "$@" > "$ARMS_TSV"; then
+  exit 2
+fi
+
 say "Kernel-version axis boot verification"
 say "database: ${EXERIS_DB_JDBC_URL} as ${EXERIS_DB_USERNAME}"
 say "logs:     ${LOG_DIR}/"
@@ -216,7 +232,7 @@ while IFS=$'\t' read -r arm target_id port jar group version jdk_feature jdk_hom
   [[ -n "$arm" ]] || continue
   verify_arm "$arm" "$target_id" "$port" "$jar" "$group" "$version" \
              "$jdk_feature" "$jdk_home_var" "$want_preview" "$app_release"
-done < <(read_arms "$@")
+done < "$ARMS_TSV"
 
 # A run that verified nothing is not a pass. Without this the summary below reports the
 # happy path for an empty arm set.

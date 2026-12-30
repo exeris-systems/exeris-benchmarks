@@ -50,7 +50,7 @@ grep -q 'has an erratum' <<<"$out" || fail "unexpected refusal: $out"
 mkdir -p "$TMP"/pairs/run0{1,2}/target-a
 echo '{}' | tee "$TMP/pairs/run01/comparative-result.json" > "$TMP/pairs/run02/comparative-result.json"
 cp "$TMP/campaign/repeat-2/erratum.json" "$TMP/pairs/run02/target-a/"
-if out="$(scripts/aggregate-comparative-results.sh --input-pattern "$TMP/pairs/run*" --output-dir "$TMP/agg" 2>&1)"; then
+if out="$(scripts/aggregate-comparative-results.sh --input-pattern "$TMP/pairs/run*" --scenario-id entity-read-by-id --output-dir "$TMP/agg" 2>&1)"; then
   fail "a pair with an erratum was aggregated"
 fi
 grep -q 'has an erratum' <<<"$out" || fail "unexpected refusal: $out"

@@ -58,7 +58,7 @@ declare -A JAR=([exeris-0.13.2]=targets/_staging/exeris-community-app-k0.13.2-r2
   [quarkus-tuned]=targets/quarkus-benchmark-app-tuned/target/quarkus-benchmark-app-tuned-1.0.0-SNAPSHOT-runner.jar)
 for s in "${!JAR[@]}"; do [[ -f "${JAR[$s]}" ]] || die "missing jar ${JAR[$s]}"; done
 
-EVENTS=duration_time,raw_syscalls:sys_enter
+EVENTS=raw_syscalls:sys_enter
 for call in read write readv writev recvfrom sendto recvmsg sendmsg epoll_wait epoll_pwait epoll_pwait2 epoll_ctl \
   poll ppoll futex io_uring_enter sched_yield clock_nanosleep madvise mprotect; do
   sudo test -d "/sys/kernel/tracing/events/syscalls/sys_enter_${call}" && EVENTS+=",syscalls:sys_enter_${call}"
@@ -121,7 +121,9 @@ trial() {  # <server> <number>
   DRIVER_PID=$!
   sleep 12
   snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
-  sudo -n perf stat -x, -o "$dir/perf.csv" -e "$EVENTS" -p "$PID" -- sleep "$SYSCALL_WINDOW"
+  # The window is timed by the command perf waits for: with -p, perf adds its duration_time up over threads.
+  sudo -n perf stat -x, -o "$dir/perf.csv" -e "$EVENTS" -p "$PID" -- \
+    bash -c 'echo "${EPOCHREALTIME//[!0-9]/}"; sleep "$1"; echo "${EPOCHREALTIME//[!0-9]/}"' _ "$SYSCALL_WINDOW" > "$dir/perf-window"
   sudo -n chown "$(id -u)" "$dir/perf.csv"
   wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
   DRIVER_PID=""

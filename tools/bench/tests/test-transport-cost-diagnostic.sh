@@ -16,8 +16,9 @@ sock() { echo "ESTAB 0 0 127.0.0.1:$1 127.0.0.1:$2 cubic rto:204 bytes_sent:$3 b
 { echo "at 11000000"; sock 50 5432 2000 3000 2000 1000 1000 1000; sock 51 5432 0 0 0 0 0 0; } > "$d/db-end.ss"
 echo "7 (java (x) y) S 1 2 3 4 5 6 7 8 9 10 100 200 0" > "$d/stat-start"
 echo "7 (java (x) y) S 1 2 3 4 5 6 7 8 9 10 101 203 0" > "$d/stat-end"
-printf '%s\n' "# started" "5000000000,ns,duration_time,5000000000,100.00,," "2000,,raw_syscalls:sys_enter,1,100.00,," \
+printf '%s\n' "# started" "2000,,raw_syscalls:sys_enter,1,100.00,," \
   "500,,syscalls:sys_enter_sendto,1,100.00,," "0,,syscalls:sys_enter_poll,1,100.00,," > "$d/perf.csv"
+printf '%s\n' 20000000 25000000 > "$d/perf-window"
 echo '{"server":"x","trial":1,"endpoint":"GET /","topology":"single-guest-loopback"}' > "$d/trial.json"
 $C trial "$d" 100 100 100          # 1000 requests in 10 s; 500 in the 5 s system-call window
 $C summary "$T"
@@ -30,6 +31,9 @@ jq -e '.requests == 1000 and .comparison_eligible == false and .kind == "diagnos
 [[ "$(head -1 "$T/DIAGNOSTIC.md")" == "# DIAGNOSTIC ONLY"* ]] || fail "the summary is not labelled"
 $C trial "$d" 100 110 100 2>/dev/null && fail "accepted a rate that was not held"
 $C trial "$d" 300 100 100 2>/dev/null && fail "accepted a wrong request size"
+printf '%s\n' 20000000 205000000 > "$d/perf-window"
+$C trial "$d" 100 100 100 2>/dev/null && fail "accepted a system-call window that cannot be right"
+printf '%s\n' 20000000 25000000 > "$d/perf-window"
 cp "$d/http-end.ss" "$T/keep"; sed -i '$d' "$d/http-end.ss"
 $C trial "$d" 100 100 100 2>/dev/null && fail "accepted a lost client connection"
 cp "$T/keep" "$d/http-end.ss"; sed -i 's/^500,/<not counted>,/' "$d/perf.csv"
@@ -45,5 +49,6 @@ assert_cross_runtime_comparison_allowed_for_profile lab-pve-vm-amd64 2>/dev/null
 users="$(grep -rl assert_cross_runtime_diagnostic_allowed_for_profile scripts | sort)"
 [[ "$users" == "$S" ]] || fail "the diagnostic mode is used by: $users"
 grep -n "result\.json" $S | grep -v '^[0-9]*:#' && fail "the diagnostic writes a result.json"
-grep -q "results/diagnostic\|transport-cost" CLAIMS.md && fail "CLAIMS.md cites a diagnostic"
+[[ -f README.md ]] || fail "not in the repository root"
+grep -qs "results/diagnostic\|transport-cost" CLAIMS.md results/CLAIMS.md docs/CLAIMS.md && fail "CLAIMS.md cites a diagnostic"
 echo "PASS: transport-cost diagnostic"

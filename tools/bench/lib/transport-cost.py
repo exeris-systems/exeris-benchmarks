@@ -9,6 +9,7 @@ Inputs of a trial, all read on the target's host:
   db-start.ss, db-end.ss       the same for the target's connections to PostgreSQL
   stat-start, stat-end         /proc/<pid>/stat at the same two moments
   perf.csv                     `perf stat -x,` of the later system-call window
+  perf-window                  epoch us at the start and the end of that window
 """
 import glob
 import json
@@ -68,23 +69,25 @@ def trial(directory, request_bytes, rate, clk_tck):
     (u0, s0), (u1, s1) = cpu("stat-start"), cpu("stat-end")
     micros = lambda ticks: round(ticks / clk_tck * 1e6 / requests, 2)
 
-    calls, elapsed = {}, None
+    began, ended = map(int, open(os.path.join(directory, "perf-window")).read().split())
+    calls, elapsed = {}, (ended - began) / 1e6
     for line in open(os.path.join(directory, "perf.csv")):
         f = line.strip().split(",")
         if line.startswith("#") or len(f) < 5:
             continue
         if not f[0].isdigit():
             sys.exit(f"ERROR: perf counted nothing for {f[2]}: {f[0]}")
-        if f[2].startswith("duration_time"):
-            elapsed = int(f[0]) / 1e9
-        else:
-            if float(f[4]) < 99.9:
-                sys.exit(f"ERROR: perf counted {f[2]} for only {f[4]} % of the window")
-            calls[f[2].split(":")[1].replace("sys_enter_", "")] = int(f[0])
-    if elapsed is None or "sys_enter" not in calls:
-        sys.exit("ERROR: perf.csv lacks duration_time or raw_syscalls:sys_enter")
+        if float(f[4]) < 99.9:
+            sys.exit(f"ERROR: perf counted {f[2]} for only {f[4]} % of the window")
+        calls[f[2].split(":")[1].replace("sys_enter_", "")] = int(f[0])
+    if "sys_enter" not in calls:
+        sys.exit("ERROR: perf.csv lacks raw_syscalls:sys_enter")
     traced = achieved * elapsed
     total = calls.pop("sys_enter")
+    # Each segment with data leaves through a call of its own unless calls are batched in io_uring.
+    if "io_uring_enter" not in {k for k, v in calls.items() if v} and \
+            total / traced < 0.98 * (http["data_segs_out"] + db["data_segs_out"]) / requests:
+        sys.exit("ERROR: fewer system calls than segments sent; the two windows do not describe the same load")
     by_name = {k: round(v / traced, 4) for k, v in sorted(calls.items(), key=lambda i: -i[1]) if v}
     by_name["other"] = round((total - sum(calls.values())) / traced, 4)
     meta = json.load(open(os.path.join(directory, "trial.json")))

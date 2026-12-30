@@ -124,6 +124,7 @@ def summary(directory):
             ("TCP segments received from the client", lambda t: t["client_side_per_request"]["segments_received"]),
             ("Response bytes", lambda t: t["client_side_per_request"]["bytes_sent"]),
             ("TCP segments sent to PostgreSQL", lambda t: t["database_side_per_request"]["segments_sent"]),
+            ("- of these without data (pure ACK) to PostgreSQL", lambda t: t["database_side_per_request"]["segments_without_data_sent"]),
             ("TCP segments received from PostgreSQL", lambda t: t["database_side_per_request"]["segments_received"]),
             ("System calls", lambda t: t["syscalls_per_request"]["total"])]
     for server in sorted({t["server"] for t in trials}):

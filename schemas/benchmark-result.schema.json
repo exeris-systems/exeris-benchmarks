@@ -85,7 +85,7 @@
             "type": "object",
             "required": ["name", "tuned_pg_baseline", "this_run"],
             "properties": {
-              "name": { "type": "string", "enum": ["db_cpuset", "db_network_path"] },
+              "name": { "type": "string", "enum": ["db_cpuset", "db_network_path", "db_server"] },
               "tuned_pg_baseline": { "type": "string" },
               "this_run": { "type": "string" },
               "container_cpuset": { "type": "string", "description": "Cpuset docker reports for the PostgreSQL container on the database host; empty = none." }

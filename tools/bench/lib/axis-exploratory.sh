@@ -51,6 +51,7 @@ declare -A AXIS_LAB_START_ADDRESS=()
 declare -A AXIS_LAB_START_HOSTNAME=()
 declare -A AXIS_LAB_START_MACHINE_ID=()
 declare -A AXIS_LAB_START_BOOT_ID=()
+declare -A AXIS_LAB_BOOT_EPOCH=()
 declare -A AXIS_LAB_PROBE=()
 
 axis_lab_refuse() { echo "[axis] ERROR: $*" >&2; exit 2; }
@@ -84,6 +85,7 @@ axis_lab_probe_script() {
   printf 'a=%s\nrepo=%s\n' "$(_bench_role_sq "$address")" "$(_bench_role_sq "$repo")"
   cat <<'PROBE_SH'
 echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+echo "boot_epoch=$(awk '$1 == "btime" { print $2 }' /proc/stat)"
 echo "machine_id=$(cat /etc/machine-id 2>/dev/null)"
 echo "host_name=$(uname -n)"
 case "$(ip -o route get "$a" 2>/dev/null)" in local*) echo "address_held=yes" ;; *) echo "address_held=no" ;; esac
@@ -127,6 +129,7 @@ axis_lab_record_start() {
     AXIS_LAB_START_HOSTNAME[$role]="$(axis_lab_probe_value "$role" host_name)"
     AXIS_LAB_START_MACHINE_ID[$role]="$(axis_lab_probe_value "$role" machine_id)"
     AXIS_LAB_START_BOOT_ID[$role]="$(axis_lab_probe_value "$role" boot_id)"
+    AXIS_LAB_BOOT_EPOCH[$role]="$(axis_lab_probe_value "$role" boot_epoch)"
     [[ -n "${AXIS_LAB_START_BOOT_ID[$role]}" && -n "${AXIS_LAB_START_MACHINE_ID[$role]}" ]] \
       || axis_lab_fail_entry role_probe "role '${role}': boot_id or machine-id is unreadable"
   done
@@ -148,6 +151,15 @@ axis_lab_record_start() {
     '{recorded_at: $at, topology: $topology, roles: $roles}' > "${OUTPUT_DIR}/campaign-roles.json"
 }
 
+# axis_lab_check_thread_layout <earliest epoch>
+# The operator's output of `pve-thread-layout.sh verify` shows the QEMU helper
+# threads off the vCPU sets. On three hosts only the SUT guest is in that layout.
+axis_lab_check_thread_layout() {
+  local -a roles=()
+  [[ "$BENCH_TOPOLOGY" != "$AXIS_LAB_LAN_TOPOLOGY" ]] || roles=(sut)
+  scripts/pve-thread-layout.sh check-file "$BENCH_HOST_THREAD_LAYOUT_FILE" "$1" "${roles[@]}"
+}
+
 # --- manifests and copy-off ---------------------------------------------------
 
 # axis_lab_write_manifest <name> [<leg dir relative to the campaign>]
@@ -158,7 +170,7 @@ axis_lab_write_manifest() {
     cd "$OUTPUT_DIR" || exit 1
     {
       if [[ -n "$leg_dir" && -d "$leg_dir" ]]; then find "$leg_dir" -type f; fi
-      for f in campaign-hardware-profile.json campaign-roles.json entry-conditions.txt boot-verify.log \
+      for f in campaign-hardware-profile.json campaign-roles.json entry-conditions.txt boot-verify.log host-thread-layout.txt \
                kernel-version-axis-arms.json campaign-stop.json campaign-end.json; do
         if [[ -f "$f" ]]; then echo "$f"; fi
       done
@@ -739,6 +751,8 @@ axis_lab_main() {
     || axis_lab_refuse "--warmup-seconds and --measurement-seconds are refused under '${HARDWARE_PROFILE}': the lab contract fixes the window"
   [[ -n "${BENCH_HOST_FACTS_FILE:-}" && -r "${BENCH_HOST_FACTS_FILE:-}" ]] \
     || axis_lab_refuse "BENCH_HOST_FACTS_FILE must name the readable host-facts file (runtime/env/lab-pve-vm-amd64.host-facts.example.json)"
+  [[ -n "${BENCH_HOST_THREAD_LAYOUT_FILE:-}" && -r "${BENCH_HOST_THREAD_LAYOUT_FILE:-}" ]] \
+    || axis_lab_refuse "BENCH_HOST_THREAD_LAYOUT_FILE must name the output of 'pve-thread-layout.sh verify', taken on the hypervisor host after the guests started (docs/lab-pve-campaign-runbook.md)"
   [[ "$BOOT_VERIFY_SCOPE_EXPLICIT" != "all" ]] \
     || axis_lab_refuse "--boot-verify-scope all is refused under '${HARDWARE_PROFILE}': the scope is the selected arms"
   [[ "$COPY_OFF" == "wait" || "$COPY_OFF" == "none" ]] || axis_lab_refuse "--copy-off must be 'wait' or 'none'"
@@ -749,6 +763,9 @@ axis_lab_main() {
   export BENCH_TOPOLOGY="${BENCH_TOPOLOGY:-$AXIS_LAB_DEFAULT_TOPOLOGY}"
   topology="$BENCH_TOPOLOGY"
   assert_topology_allowed_for_profile "$HARDWARE_PROFILE" "$topology" || exit 2
+  local layout_problems
+  layout_problems="$(axis_lab_check_thread_layout 0)" \
+    || axis_lab_refuse "the QEMU thread layout differs from the expected one (scripts/pve-thread-layout.sh):"$'\n'"${layout_problems}"
 
   for key in "${CONTRACT_KEYS[@]}"; do
     [[ "$key" == *-debug ]] || debug_only=0
@@ -862,7 +879,7 @@ axis_lab_main() {
   trap 'stop_all_arms; bench_roles_cleanup' EXIT
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   local name
-  for name in campaign-stop.json campaign-end.json campaign-roles.json boot-verify boot-verify.log; do
+  for name in campaign-stop.json campaign-end.json campaign-roles.json host-thread-layout.txt boot-verify boot-verify.log; do
     axis_lab_set_aside "$name" "$stamp"
   done
 
@@ -885,6 +902,15 @@ MARKER_PY
 
   axis_lab_record_start
   cp "$MANIFEST" "${OUTPUT_DIR}/kernel-version-axis-arms.json"
+  cp "$BENCH_HOST_THREAD_LAYOUT_FILE" "${OUTPUT_DIR}/host-thread-layout.txt"
+  # The layout is lost when a guest is started again, so it must be younger than every guest.
+  local newest=0 boot_role
+  for boot_role in sut db loadgen; do
+    [[ "$topology" == "$AXIS_LAB_LAN_TOPOLOGY" && "$boot_role" != sut ]] && continue
+    [[ "${AXIS_LAB_BOOT_EPOCH[$boot_role]}" =~ ^[0-9]+$ ]] || axis_lab_fail_entry host_thread_layout "role '${boot_role}': boot time is unreadable"
+    (( AXIS_LAB_BOOT_EPOCH[$boot_role] <= newest )) || newest="${AXIS_LAB_BOOT_EPOCH[$boot_role]}"
+  done
+  layout_problems="$(axis_lab_check_thread_layout "$newest")" || axis_lab_fail_entry host_thread_layout "$layout_problems"
   axis_lab_check_stop "entry" "" || axis_lab_stop_exit
 
   # --- boot verification: a hard entry condition ----------------------------------

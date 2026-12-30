@@ -271,7 +271,7 @@ guest and moves the database and the load generator to guests on two other hosts
 | Guest RAM | Per guest in the table below; ballooning off |
 | Storage | virtio-scsi with an I/O thread, LVM-thin on the host's local disk |
 | Network | virtio NIC with 4 queues per guest, all three on one Linux bridge on the host |
-| CPU pinning | Per guest: Proxmox `affinity` confines the whole QEMU process to the guest's host-CPU set. Guest CPU k is not a fixed host CPU |
+| CPU pinning | Per guest: Proxmox `affinity` confines the QEMU process to the guest's host-CPU set. `scripts/pve-thread-layout.sh` then leaves only the vCPU threads there and moves every other QEMU thread to helper CPUs (table below). Guest CPU k is not a fixed host CPU |
 | Claim scope | `exploratory` for every trial. A leg step of the kernel-version axis campaign may be `comparison_eligible` (see below). Direct runs, baseline seeding and every cross-runtime pair are refused |
 | Notes | See trade-offs below |
 
@@ -280,6 +280,11 @@ guest and moves the database and the load generator to guests on two other hosts
 | System under test | `exb-sut-sw78235` | 7801 | 2,3,18,19 | 4 | 4 GB | 16 GB | `exb-sut` |
 | Database | `exb-db-sw78235` | 7802 | 8–11,24–27 | 8 | 8 GB | 24 GB | `exb-db` |
 | Load generator | `exb-loadgen-sw78235` | 7803 | 12–15,28–31 | 8 | 4 GB | 16 GB | `exb-gen` |
+
+Helper CPUs, for the vhost, I/O and main-loop threads of each guest: 7801 on 4,20; 7802 on
+5,21; 7803 on 6,22. The layout holds for running threads only and is lost when a guest is
+stopped and started. A campaign refuses to start without the output of
+`pve-thread-layout.sh verify` showing this layout, taken after the guests started.
 
 Guest addresses come from DHCP and may change after a long shutdown, so no address is
 part of this profile: the guests are reached through the SSH aliases, and a run records
@@ -304,7 +309,9 @@ file (`runtime/env/role-hosts.example.env`, passed with `--roles-file`).
 
 Steal time was 0 % on all three guests at idle. Under five minutes of full load on all
 20 pinned threads, guest load averages were 3.94 / 7.88 / 7.89 (SUT / database / load
-generator) and steal stayed at 0 %.
+generator) and steal stayed at 0 %. That load had no network traffic. With the helper threads
+still on the vCPU sets, network traffic alone produced steal far above the 0.5 % gate, which is
+why the thread layout above is required.
 
 These figures describe the bridge and the pinning at the time they were taken. They
 are not a result of any scenario and are not a bound for one.
@@ -327,6 +334,12 @@ count, guest memory, and steal time (over the capture window and since boot).
 `--role sut|db|loadgen` stamps `host_role` and `host_name`. `schemas/benchmark-env.schema.json`
 enforces the same set for this profile id.
 
+**Guest CPU per request excludes host-side virtio work.** The host's vhost threads move every
+packet of a guest, and their CPU time is charged to no guest. `pve-thread-layout.sh cpu-time`
+samples it on the host during a campaign, and `scripts/attach-host-virtio-cpu.sh` stores the
+part inside each measurement window as `host-virtio-cpu.json` beside the trial's
+`resource-metrics.json`. The two are reported side by side and never summed.
+
 A run with the roles on separate hosts also records per trial `role-topology.json`,
 `role-gates.json` (`role_commits_equal`, `guest_steal`, `clocks_close`, under
 `three-host-lan-1g` also `link_share`, and the per-host interface rates in
@@ -345,7 +358,7 @@ A run with the roles on separate hosts also records per trial `role-topology.jso
   float inside its host-CPU set; the guest scheduler cannot tell two vCPUs on one
   physical core from two vCPUs on two cores. The pinned sets are disjoint between
   guests, which removes core-stealing between roles. It is **not core isolation**:
-  host threads (vhost, QEMU I/O threads, the bridge) are not excluded from those
+  other host threads and interrupts (the bridge among them) are not excluded from those
   CPUs, and cache and memory bandwidth are shared. `--cpu-affinity` inside a guest
   selects guest CPUs, not host CPUs.
 - **Shared host.** The machine is laboratory equipment; another guest may be started
@@ -354,8 +367,10 @@ A run with the roles on separate hosts also records per trial `role-topology.jso
   share one LVM-thin pool on the host's local disk — there is no room for large raw
   artefacts.
 - **Hypervisor settings recorded, not controlled.** Host kernel, governor, boost and
-  guest configuration are whatever the laboratory host runs. No hypervisor setting is
-  changed for a run and nothing is installed on the host; the settings enter a run
+  guest configuration are whatever the laboratory host runs. No VM
+  configuration is changed for a run and nothing is installed or written on the host. The one
+  intervention is the affinity of running QEMU helper threads, applied by the operator. The
+  settings enter a run
   only as operator-supplied, timestamped facts, not as harness measurements.
 - What we trust here: **the difference between the two arms of a kernel-version axis leg**,
   measured in both orders in one campaign with unchanged guest configuration, and read as

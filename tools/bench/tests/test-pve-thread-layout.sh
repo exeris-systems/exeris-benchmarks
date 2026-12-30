@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# pve-thread-layout.sh against a stand-in QEMU process with real threads: verify, apply, check-file,
+# cpu-time, and attach-host-virtio-cpu.sh on its samples. Needs Linux with at least 4 CPUs.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+[[ "$(uname -s)" == Linux && "$(nproc)" -ge 4 ]] || { echo "SKIP: needs Linux with 4 CPUs"; exit 0; }
+
+T="$(mktemp -d)"
+cat > "$T/guest.py" <<'PY'
+import ctypes, threading, time
+libc = ctypes.CDLL(None)
+def name(n): libc.prctl(15, n.encode(), 0, 0, 0)
+def idle(n): name(n); time.sleep(600)
+def busy(n):
+    name(n)
+    while True: sum(range(2000))
+name("kvm")
+for i in range(2): threading.Thread(target=idle, args=(f"CPU {i}/KVM",), daemon=True).start()
+threading.Thread(target=busy, args=("vhost-1",), daemon=True).start()
+threading.Thread(target=idle, args=("IO iothread",), daemon=True).start()
+time.sleep(600)
+PY
+taskset -c 0,1 python3 "$T/guest.py" -id 990 -name fake-sut,debug-threads=on & guest=$!
+trap 'kill "$guest" 2>/dev/null; rm -rf "$T"' EXIT
+sleep 1
+echo "$guest" > "$T/990.pid"
+export PVE_RUN_DIR="$T" PVE_THREAD_LAYOUT='990|fake-sut|sut|2|0-1|2,3' PVE_SAMPLER_CPUS=0
+fail() { echo "FAIL: $*" >&2; exit 1; }
+L=scripts/pve-thread-layout.sh
+
+bash $L verify > "$T/before" && fail "verify passed before apply"
+[[ "$(grep -c DIFFERS "$T/before")" == 4 ]] || fail "expected 3 differing threads and the result line"
+bash $L check-file "$T/before" 0 >/dev/null && fail "check-file accepted the unpinned layout"
+bash -s -- apply < $L > "$T/after" || fail "apply"
+bash -s -- apply < $L >/dev/null || fail "apply twice"
+[[ "$(grep -c ' vcpu 0,1 0,1 ok ' "$T/after")" == 2 ]] || fail "vCPU threads were moved"
+bash $L check-file "$T/after" 0 || fail "check-file refused the expected layout"
+bash $L check-file "$T/after" "$(( $(date +%s) + 60 ))" >/dev/null && fail "check-file accepted an output older than the guest"
+grep -v ' vhost ' "$T/after" > "$T/no-vhost"
+bash $L check-file "$T/no-vhost" 0 >/dev/null && fail "check-file accepted an output without vhost threads"
+sed 's/ 2,3 2,3 ok / 0,1 0,1 ok /' "$T/after" > "$T/edited"
+bash $L check-file "$T/edited" 0 >/dev/null && fail "check-file trusted the file's own expectation"
+PVE_THREAD_LAYOUT='990|other-guest|sut|2|0-1|2,3' bash $L apply >/dev/null 2>&1 && fail "applied to a guest of another name"
+
+mkdir -p "$T/campaign/t"
+timeout 7 bash -s -- cpu-time < $L > "$T/samples" || true
+grep -q DIFFERS "$T/samples" && fail "samples report a wrong layout"
+python3 - "$T" <<'PY'
+import json, sys
+t = sys.argv[1]
+rows = [l.split() for l in open(t + "/samples") if l.startswith("sample")]
+a, b = int(rows[1][1]) // 1000 + 100, int(rows[-2][1]) // 1000 + 100
+json.dump({"window": {"start_epoch_ms": a, "end_epoch_ms": b}}, open(t + "/campaign/t/orchestrator-cost.json", "w"))
+json.dump({"metrics": {"total_requests": 1000}}, open(t + "/campaign/t/result.json", "w"))
+json.dump({"cpu_time_seconds": 1.0}, open(t + "/campaign/t/resource-metrics.json", "w"))
+with open(t + "/samples", "a") as f:   # the stand-in is one guest; the other two roles get idle rows
+    for r in rows:
+        for vmid, role in (("991", "db"), ("992", "loadgen")):
+            f.write(" ".join(["sample", r[1], vmid, role, "5", "1", "0", "0", "ok"]) + "\n")
+PY
+scripts/attach-host-virtio-cpu.sh "$T/campaign" "$T/samples" >/dev/null || fail "attach"
+python3 - "$T/campaign/t/host-virtio-cpu.json" <<'PY' || fail "vhost CPU time is not the busy thread's"
+import json, sys
+d = json.load(open(sys.argv[1])); s = d["host_side"]["sut"]
+sys.exit(not (d["status"] == "measured" and 0.7 < s["vhost_mean_cores"] < 1.1 and s["thread_layout_ok"]))
+PY
+echo "PASS: thread layout, gate and host CPU samples"

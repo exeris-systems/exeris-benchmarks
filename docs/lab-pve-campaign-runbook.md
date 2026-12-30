@@ -8,23 +8,18 @@ perform them.
 
 ## Read first
 
-**No procedure in this runbook has been run on the guests.** The scripts have been exercised only
-as a local simulation on a development host (loopback SSH, a faked hypervisor and database network
-mode), which proves nothing about the lab. In particular these are unverified:
+**Only the debug contracts have run on the guests**, with the helper threads still on the vCPU sets.
+Every such trial failed the `guest_steal` gate or ran with its limit opened, so none of their figures
+is usable. Unverified:
 
-- provisioning, pre-flight, and every command below on `exb-sut`, `exb-db` and `exb-gen`;
-- environment capture on a KVM guest, the host-networked database, Temurin `25.0.4+7`;
-- real steal, clock skew, link share and runner CPU cost;
-- the non-debug contracts, which have not run in the simulation either;
-- topology `three-host-lan-1g` on a real 1 Gbit/s link (its debug contract ran in the simulation only);
-- `scripts/pull-axis-campaign.sh` pulling from a guest over the VPN.
+- `scripts/pve-thread-layout.sh` on `pve3` (tested against a stand-in process only), and steal with
+  the layout in place;
+- the non-debug contracts;
+- topology `three-host-lan-1g`.
 
-In the simulation one `heavy-debug` trial of arm C returned non-2xx responses (124 of 46,976) with no
-established cause. Any request error makes a step unusable, so check `total_errors` in the
-`heavy-debug` results before starting a real run.
-
-**The runner's own CPU cost on `exb-sut` is unmeasured.** The orchestrating script runs on the same
-4 vCPUs as the target. Measure it in the debug run and decide before any real run (section 3, step 2).
+In a simulation on a development host one `heavy-debug` trial of arm C returned non-2xx responses
+(124 of 46,976) with no established cause. Any request error makes a step unusable; the summary
+prints errors per arm and kind for every trial.
 
 The campaign's `execution_class` is **exploratory**. A leg step may be `comparison_eligible` when
 every gate passes (section 7); that licenses within-profile leg deltas inside one campaign, and
@@ -33,8 +28,9 @@ nothing else: no published claim, no baseline, no cross-runtime statement and no
 profile in a table with `perf-box-amd64`, `dev-isolated` or constrained-track results. Guest pinning
 is not core isolation.
 
-The guests are shared laboratory equipment on a shared host. No hypervisor setting is changed and
-nothing is installed on the Proxmox hosts. Guest addresses are not written here or in any script:
+The guests are shared laboratory equipment on a shared host. No VM configuration is changed and
+nothing is installed or written on the Proxmox hosts; the operator sets the affinity of running QEMU
+helper threads (section 2). Guest addresses are not written here or in any script:
 they are read from one roles file.
 
 ## 1. Provision the three guests
@@ -106,6 +102,29 @@ Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
 
 ## 2. Pre-flight, before each campaign
 
+**Thread layout on the hypervisor host.** Proxmox `affinity` keeps a guest's vhost and I/O threads on
+the same CPUs as its vCPUs, and under network load the guest sees that as steal. After every start of
+a guest, on your own machine, in the checkout, with root SSH to `pve3`:
+
+```bash
+L=scripts/pve-thread-layout.sh
+ssh root@pve3 'bash -s -- ps'     < $L                     # read-only: where the threads run now
+ssh root@pve3 'bash -s -- apply'  < $L                     # moves the helper threads; repeatable
+ssh root@pve3 'bash -s -- verify' < $L > thread-layout.txt # read-only: every thread's affinity
+scp thread-layout.txt exb-sut:
+```
+
+`apply` checks that each process is the named guest before it moves anything. Run `ps` once more
+while `measure-guest-steal.sh` sends packets. The campaign reads the file from
+`BENCH_HOST_THREAD_LAYOUT_FILE` and refuses to start when a thread is elsewhere or the file is older
+than the last guest start. Then, on `exb-sut`:
+
+```bash
+scripts/measure-guest-steal.sh --roles-file ~/role-hosts.env   # about 90 s; every row must be ok
+```
+
+It loads each guest with CPU, with small packets and with both. The limit is the gate's 0.5 %.
+
 On `exb-sut`, in the checkout:
 
 ```bash
@@ -149,6 +168,7 @@ export JDK25_HOME=/opt/jdk25
 export BENCHMARK_HARDWARE_PROFILE=lab-pve-vm-amd64
 export BENCH_HOST_FACTS_FILE=$HOME/host-facts.json
 export BENCH_ROLES_FILE=$HOME/role-hosts.env
+export BENCH_HOST_THREAD_LAYOUT_FILE=$HOME/thread-layout.txt
 AXIS=$PWD/results/raw/kernel-version-axis/lab-pve-vm-amd64
 ```
 
@@ -166,6 +186,17 @@ scripts/pull-axis-campaign.sh --from exb-sut \
   --campaign <checkout>/results/raw/kernel-version-axis/lab-pve-vm-amd64/<name> \
   --to results/raw/kernel-version-axis/lab-pve-vm-amd64/<name>
 ```
+
+**Host virtio CPU runs alongside too.** Guest CPU per request excludes the work of the vhost threads.
+Start this on your own machine before the campaign, and stop it with Ctrl-C after the campaign ends:
+
+```bash
+ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh > <name>-host-cpu.txt
+```
+
+After the last copy-off, `scripts/attach-host-virtio-cpu.sh <local campaign dir> <name>-host-cpu.txt`
+writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`. The windows are matched by
+clock, so `pve3` must be time-synchronised as well (`timedatectl show -p NTPSynchronized`).
 
 ### Step 1: debug contracts
 
@@ -285,7 +316,9 @@ run on guests on two other hosts, joined by 1 Gbit/s on the bridge the guests us
 different hypervisor kernels. Creating those guests is an arrangement with the laboratory, outside
 these scripts.
 
-1. Provision the two new guests as in section 1, at the same commit and checkout path.
+1. Provision the two new guests as in section 1, at the same commit and checkout path. The thread
+   layout script knows the three guests on `pve3` only: the campaign checks `exb-sut` alone on this
+   topology, and the helper threads of the two new guests need the same treatment on their hosts.
 2. Write a second roles file, `$HOME/role-hosts-lan.env`, naming them, with the same `exb-sut`.
 3. Copy `runtime/env/lab-pve-vm-amd64.three-host-lan-1g.host-facts.example.json` to
    `$HOME/host-facts-lan.json` and fill in all three hosts, each with its own kernel.

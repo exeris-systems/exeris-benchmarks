@@ -308,6 +308,7 @@ def read_trial(trial, result, fallback_target, order):
     resources = load_optional(os.path.join(trial, "resource-metrics.json")) or {}
     gates = load_optional(os.path.join(trial, "role-gates.json")) or {}
     cost = load_optional(os.path.join(trial, "orchestrator-cost.json")) or {}
+    virtio = load_optional(os.path.join(trial, "host-virtio-cpu.json")) or {}
     cpu, requests = resources.get("cpu_time_seconds"), metrics.get("total_requests")
     rss = resources.get("rss_kb_avg")
     cpu_us_per_req = cpu / requests * 1e6 if cpu and requests else None
@@ -319,7 +320,9 @@ def read_trial(trial, result, fallback_target, order):
     sample = {"order": order, "rps": entry["rps"], "p50_us": entry["p50_us"],
               "cpu_us_per_req": cpu_us_per_req, "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
               "steal_pct": (gates.get("gates", {}).get("guest_steal") or {}).get("max_steal_pct"),
-              "runner_share_pct": cost.get("share_of_host_cpu_pct")}
+              "runner_share_pct": cost.get("share_of_host_cpu_pct"),
+              "vhost_us_per_req": ((virtio.get("host_side") or {}).get("sut") or {}).get("vhost_cpu_us_per_request")
+              if virtio.get("status") == "measured" else None}
     return target_id, entry, sample
 
 # --- request errors per arm: every trial counts, whatever became of its step ------------------------
@@ -380,6 +383,7 @@ def print_exploratory():
 
     print("RSS             : no heap size is set on these arms, so RSS records what the collector "
           "committed; not a footprint figure")
+    print("CPU/req         : guest CPU only; the host's virtio work for the guest is the separate vhost figure")
 
     ended = load_optional(os.path.join(campaign, "campaign-end.json"))
     if not os.path.exists(os.path.join(campaign, "campaign-end.json")) \
@@ -476,6 +480,7 @@ def print_exploratory():
             samples = cost_of.get((contract, leg_dir), {}).get(target_id, [])
             print(f"    {label} max steal %  : {highest(samples, 'steal_pct', 3)}")
             print(f"    {label} max runner share_of_host_cpu_pct : {highest(samples, 'runner_share_pct', 3)}")
+            print(f"    {label} host vhost CPU/req us, SUT guest : {level(samples, 'vhost_us_per_req', 1)}")
 
     def withhold(contract, leg_dir, ta, tb, samples):
         commits = sorted(commits_of.get((contract, leg_dir), ()))
@@ -507,6 +512,7 @@ def print_exploratory():
                 print(f"    {order:<5} rps     : {level(half, 'rps', 0)}")
                 print(f"    {order:<5} p50 us  : {level(half, 'p50_us', 0)}")
             print(f"    CPU/req us    : {level(samples, 'cpu_us_per_req', 1)}")
+            print(f"    host vhost us : {level(samples, 'vhost_us_per_req', 1)}  (per request, SUT guest)")
             print(f"    RSS MB        : {level(samples, 'rss_mb', 1)}")
             print(f"    error rate %  : {level(samples, 'error_rate_pct', 4)}")
             print(f"    max steal %   : {highest(samples, 'steal_pct', 3)}")

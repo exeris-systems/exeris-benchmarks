@@ -16,17 +16,20 @@ sock() { echo "ESTAB 0 0 127.0.0.1:$1 127.0.0.1:$2 cubic rto:204 bytes_sent:$3 b
 { echo "at 11000000"; sock 50 5432 2000 3000 2000 1000 1000 1000; sock 51 5432 0 0 0 0 0 0; } > "$d/db-end.ss"
 echo "7 (java (x) y) S 1 2 3 4 5 6 7 8 9 10 100 200 0" > "$d/stat-start"
 echo "7 (java (x) y) S 1 2 3 4 5 6 7 8 9 10 101 203 0" > "$d/stat-end"
+printf '%s\n' "cpu0 0 0 0 0 0 0 0 0 0 0" "cpu1 5 0 5 5 0 0 5 0 0 0" "cpu2 0 0 0 0 0 0 0 0 0 0" > "$d/cpus-start"
+printf '%s\n' "cpu0 2 0 3 90 0 0 5 0 0 0" "cpu1 5 0 5 104 0 0 5 1 0 0" "cpu2 9 9 9 9 9 9 9 9 0 0" > "$d/cpus-end"
 printf '%s\n' "# started" "2000,,raw_syscalls:sys_enter,1,100.00,," \
   "500,,syscalls:sys_enter_sendto,1,100.00,," "0,,syscalls:sys_enter_poll,1,100.00,," > "$d/perf.csv"
 printf '%s\n' 20000000 25000000 > "$d/perf-window"
-echo '{"server":"x","trial":1,"endpoint":"GET /","topology":"single-guest-loopback"}' > "$d/trial.json"
+echo '{"server":"x","trial":1,"endpoint":"GET /","topology":"single-guest-loopback","guest_cpus":{"sut":"0-1"}}' > "$d/trial.json"
 $C trial "$d" 100 100 100          # 1000 requests in 10 s; 500 in the 5 s system-call window
 $C summary "$T"
 jq -e '.requests == 1000 and .comparison_eligible == false and .kind == "diagnostic"
   and .client_side_per_request.segments_sent == 3 and .client_side_per_request.segments_without_data_sent == 1
   and .client_side_per_request.segments_received == 2 and .database_side_per_request.segments_sent == 2
   and .syscalls_per_request == {total: 4, by_name: {sendto: 1, other: 3}}
-  and .cpu_us_per_request == {user: 10, system: 30} and .db_connections == [1, 2]' "$d/diagnostic.json" >/dev/null \
+  and .cpu_us_per_request == {user: 10, system: 30} and .db_connections == [1, 2]
+  and .target_cpus == {us_per_request: {user: 20, system: 30, irq: 0, softirq: 50}, busy_pct: 5.5, steal_pct: 0.5}' "$d/diagnostic.json" >/dev/null \
   || { cat "$d/diagnostic.json"; fail "arithmetic"; }
 [[ "$(head -1 "$T/DIAGNOSTIC.md")" == "# DIAGNOSTIC ONLY"* ]] || fail "the summary is not labelled"
 $C trial "$d" 100 110 100 2>/dev/null && fail "accepted a rate that was not held"

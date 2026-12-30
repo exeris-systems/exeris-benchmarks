@@ -75,6 +75,7 @@ trap 'stop_trial; sudo -n systemctl stop postgresql@16-main' EXIT
 snapshot() {  # <dir> <start|end>
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "sport = :$port" | sed 's/^/ESTAB /'; } > "$1/http-$2.ss"
   cat "/proc/$PID/stat" > "$1/stat-$2"
+  grep '^cpu[0-9]' /proc/stat > "$1/cpus-$2"; cat "/proc/$PID"/task/*/stat > "$1/threads-$2" 2>/dev/null || true
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "dport = :5432" | sed 's/^/ESTAB /'; } > "$1/db-$2.ss"
 }
 

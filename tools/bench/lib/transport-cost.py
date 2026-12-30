@@ -8,6 +8,8 @@ Inputs of a trial, all read on the target's host:
   http-start.ss, http-end.ss   `ss -tinHO` of the target's client connections, first line "at <epoch us>"
   db-start.ss, db-end.ss       the same for the target's connections to PostgreSQL
   stat-start, stat-end         /proc/<pid>/stat at the same two moments
+  cpus-start, cpus-end         per-CPU lines of /proc/stat at the same two moments
+  threads-start, threads-end   /proc/<pid>/task/*/stat, kept for reading by hand
   perf.csv                     `perf stat -x,` of the later system-call window
   perf-window                  epoch us at the start and the end of that window
 """
@@ -51,6 +53,25 @@ def per_request(total, requests):
             "bytes_sent": round(r["bytes_sent"], 1), "bytes_received": round(r["bytes_received"], 1)}
 
 
+def cpu_list(text):
+    parts = [p.split("-") for p in text.split(",")]
+    return [c for p in parts for c in range(int(p[0]), int(p[-1]) + 1)]
+
+
+def target_cpus(directory, requests, clk_tck):
+    """Everything that ran on the target's CPUs, interrupt work included, per request."""
+    names = ("user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal")
+    sut = json.load(open(os.path.join(directory, "trial.json")))["guest_cpus"]["sut"]
+    def read(name):
+        rows = {l.split()[0]: list(map(int, l.split()[1:9])) for l in open(os.path.join(directory, name))}
+        return [sum(rows[f"cpu{c}"][i] for c in cpu_list(sut)) for i in range(8)]
+    d = dict(zip(names, (b - a for a, b in zip(read("cpus-start"), read("cpus-end")))))
+    return {"us_per_request": {k: round(d[k] / clk_tck * 1e6 / requests, 2)
+                               for k in ("user", "system", "irq", "softirq")},
+            "busy_pct": round(100 * (1 - (d["idle"] + d["iowait"]) / sum(d.values())), 2),
+            "steal_pct": round(100 * d["steal"] / sum(d.values()), 3)}
+
+
 def trial(directory, request_bytes, rate, clk_tck):
     seconds, http, before, after = delta(directory, "http", True)
     # Every request of the driver is the same bytes, so received bytes count requests exactly.
@@ -69,6 +90,7 @@ def trial(directory, request_bytes, rate, clk_tck):
     (u0, s0), (u1, s1) = cpu("stat-start"), cpu("stat-end")
     micros = lambda ticks: round(ticks / clk_tck * 1e6 / requests, 2)
 
+    whole = target_cpus(directory, requests, clk_tck)
     began, ended = map(int, open(os.path.join(directory, "perf-window")).read().split())
     calls, elapsed = {}, (ended - began) / 1e6
     for line in open(os.path.join(directory, "perf.csv")):
@@ -102,6 +124,7 @@ def trial(directory, request_bytes, rate, clk_tck):
         "database_side_per_request": per_request(db, requests),
         "syscalls_per_request": {"total": round(total / traced, 4), "by_name": by_name},
         "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},
+        "target_cpus": whole,
     }, open(os.path.join(directory, "diagnostic.json"), "w"), indent=2)
 
 

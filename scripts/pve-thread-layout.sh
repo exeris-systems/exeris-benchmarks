@@ -67,9 +67,11 @@ find_vhost_kthreads() {
   done
 }
 
-# read_task <task dir>: sets COMM, KIND, AFFINITY; fails when the thread is gone.
+# read_task <task dir>: sets COMM, KIND, AFFINITY; returns 1 when the thread is gone and
+# ends the script when a thread that exists cannot be read, so none is left out silently.
 read_task() {
-  local key value
+  local line
+  local -a status
   AFFINITY=""
   IFS= read -r COMM 2>/dev/null < "$1/comm" || return 1
   case "$COMM" in
@@ -77,10 +79,15 @@ read_task() {
     vhost-*)     KIND=vhost ;;
     *)           KIND=other ;;
   esac
-  while IFS=$':\t ' read -r key value; do
-    if [[ "$key" == Cpus_allowed_list ]]; then AFFINITY="$value"; break; fi
-  done 2>/dev/null < "$1/status" || return 1
-  [[ -n "$AFFINITY" ]]
+  # mapfile, not a read loop: read seeks back after every line, the kernel then renders the file
+  # again, and a thread that went from running to sleeping shifts every later line.
+  mapfile -t status 2>/dev/null < "$1/status" || return 1
+  for line in "${status[@]}"; do
+    if [[ "$line" == Cpus_allowed_list:* ]]; then AFFINITY="${line##*[[:space:]]}"; break; fi
+  done
+  [[ -n "$AFFINITY" ]] && return 0
+  [[ ! -d "$1" ]] || die "cannot read the affinity of thread ${1##*/} ($COMM)"
+  return 1
 }
 
 verify() {

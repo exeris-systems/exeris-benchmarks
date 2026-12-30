@@ -343,7 +343,9 @@ part inside each measurement window as `host-virtio-cpu.json` beside the trial's
 A run with the roles on separate hosts also records per trial `role-topology.json`,
 `role-gates.json` (`role_commits_equal`, `guest_steal`, `clocks_close`, under
 `three-host-lan-1g` also `link_share`, and the per-host interface rates in
-`network_traffic`) and `orchestrator-cost.json`. A kernel-version axis arm
+`network_traffic` and CPU utilisation in `host_cpu`) and `orchestrator-cost.json`. Campaigns run with
+the orchestrator on `exb-gen` (`role_topology.orchestrator_role: loadgen`); runs with it on `exb-sut`
+carry its CPU cost in the measured guest and are never merged with them. A kernel-version axis arm
 (`run-entity-read-by-id.sh --target-arm`) adds `arm-identity.txt` and `target.arm` in
 `result.json`. Under `three-host-lan-1g` the host-facts file describes all three hosts
 (`runtime/env/lab-pve-vm-amd64.three-host-lan-1g.host-facts.example.json`).

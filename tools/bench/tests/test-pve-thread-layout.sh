@@ -14,7 +14,11 @@ def idle(n): name(n); time.sleep(600)
 def busy(n):
     name(n)
     while True: sum(range(2000))
+def flicker(n):   # alternates between running and sleeping, as a loaded vhost thread does
+    name(n)
+    while True: sum(range(200)); time.sleep(0.0002)
 name("kvm")
+for i in range(3): threading.Thread(target=flicker, args=("vhost-1",), daemon=True).start()
 for i in range(2): threading.Thread(target=idle, args=(f"CPU {i}/KVM",), daemon=True).start()
 threading.Thread(target=busy, args=("vhost-1",), daemon=True).start()
 threading.Thread(target=idle, args=("IO iothread",), daemon=True).start()
@@ -29,11 +33,14 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 L=scripts/pve-thread-layout.sh
 
 bash $L verify > "$T/before" && fail "verify passed before apply"
-[[ "$(grep -c DIFFERS "$T/before")" == 4 ]] || fail "expected 3 differing threads and the result line"
+[[ "$(grep -c DIFFERS "$T/before")" == 7 ]] || fail "expected 6 differing threads and the result line"
 bash $L check-file "$T/before" 0 >/dev/null && fail "check-file accepted the unpinned layout"
 bash -s -- apply < $L > "$T/after" || fail "apply"
 bash -s -- apply < $L >/dev/null || fail "apply twice"
 [[ "$(grep -c ' vcpu 0,1 0,1 ok ' "$T/after")" == 2 ]] || fail "vCPU threads were moved"
+for _ in {1..20}; do
+  [[ "$(bash $L verify | grep -c ' vhost ')" == 4 ]] || fail "verify loses vhost threads"
+done
 bash $L check-file "$T/after" 0 || fail "check-file refused the expected layout"
 bash $L check-file "$T/after" "$(( $(date +%s) + 60 ))" >/dev/null && fail "check-file accepted an output older than the guest"
 grep -v ' vhost ' "$T/after" > "$T/no-vhost"
@@ -44,6 +51,7 @@ PVE_THREAD_LAYOUT='990|other-guest|sut|2|0-1|2,3' bash $L apply >/dev/null 2>&1 
 
 mkdir -p "$T/campaign/t"
 timeout 7 bash -s -- cpu-time < $L > "$T/samples" || true
+[[ "$(awk '$1 == "sample" { print $6 }' "$T/samples" | sort -u)" == 4 ]] || fail "samples lose vhost threads"
 grep -q DIFFERS "$T/samples" && fail "samples report a wrong layout"
 python3 - "$T" <<'PY'
 import json, sys

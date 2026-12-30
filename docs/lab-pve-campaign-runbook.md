@@ -2,19 +2,19 @@
 
 For the operator. The campaign measures the mainline ladder (arm C = kernel 0.11.0, G = 0.12.0,
 H = 0.13.2, all on JDK 25 without preview) with the target on `exb-sut`, PostgreSQL on `exb-db`
-and `wrk` on `exb-gen`. The profile is described in
+and `wrk` on `exb-gen`. The campaign is started on `exb-gen` (`BENCH_ORCHESTRATOR_ROLE=loadgen`): on
+`exb-sut` only the target and a sampler that writes a local file run during a measurement window. The profile is described in
 [hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64). The sections are in the order you
 perform them.
 
 ## Read first
 
-**Only the debug contracts have run on the guests**, with the helper threads still on the vCPU sets.
-Every such trial failed the `guest_steal` gate or ran with its limit opened, so none of their figures
-is usable. Unverified:
+**With the thread layout of section 2 in place, the debug contracts on every leg and one single-arm run
+of arm H at the real contracts have passed every gate on the guests**, with the orchestrator on `exb-sut`
+(old layout). Runs of the two layouts are not merged: `summarize-kernel-version-axis.sh` refuses them. Steal stayed under 0.25 % on
+every guest; without the layout it was 7-22 % under network load. Unverified:
 
-- `scripts/pve-thread-layout.sh` on `pve3` (tested against a stand-in process only), and steal with
-  the layout in place;
-- the non-debug contracts;
+- the legs at the real contracts (section 3, step 4);
 - topology `three-host-lan-1g`.
 
 In a simulation on a development host one `heavy-debug` trial of arm C returned non-2xx responses
@@ -39,9 +39,9 @@ Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
 
 | Guest | Packages and tools |
 |---|---|
-| `exb-sut` | JDK 25, `git`, `jq`, `curl`, `openssh-client`, `postgresql-client`, `python3`, `python3-jsonschema`, `iproute2`, `iperf3`, `tmux` |
+| `exb-sut` | JDK 25, `git`, `jq`, `curl`, `python3`, `iproute2`, `iperf3` |
 | `exb-db` | `postgresql-16`, `git`, `jq`, `iproute2`, `iperf3`; no Docker |
-| `exb-gen` | `wrk`, `wrk2`, `git`, `jq`, `iproute2`, `iperf3` |
+| `exb-gen` | `wrk`, `wrk2`, `git`, `jq`, `curl`, `openssh-client`, `postgresql-client`, `python3`, `python3-jsonschema`, `iproute2`, `iperf3`, `tmux` |
 
 1. **JDK** on `exb-sut`: Temurin `25.0.4+7`, the build named for `/opt/jdk25` in
    [kernel-version-axis-0.10.2-vs-0.11.0.md](kernel-version-axis-0.10.2-vs-0.11.0.md). Check the
@@ -82,11 +82,12 @@ Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
    scripts/build-kernel-version-axis-jars.sh --verify-only k0.11.0-r25 k0.12.0-r25 k0.13.2-r25
    ```
 
-7. **Roles file** on `exb-sut`, outside the repository: copy `runtime/env/role-hosts.example.env`
+7. **Roles file** on `exb-gen`, outside the repository: copy `runtime/env/role-hosts.example.env`
    to `$HOME/role-hosts.env`. It is the one place the addresses are written:
-   `BENCH_SUT_HOST=<address of exb-sut>`, `BENCH_DB_HOST=ubuntu@<address of exb-db>`,
-   `BENCH_LOADGEN_HOST=ubuntu@<address of exb-gen>` and `BENCH_DB_RUNTIME=native`.
-8. **SSH**: key login from `exb-sut` to the other two without a passphrase prompt. Connect to each
+   `BENCH_ORCHESTRATOR_ROLE=loadgen`, `BENCH_SUT_HOST=ubuntu@<address of exb-sut>`,
+   `BENCH_DB_HOST=ubuntu@<address of exb-db>`, `BENCH_LOADGEN_HOST=ubuntu@<address of exb-gen>` and
+   `BENCH_DB_RUNTIME=native`.
+8. **SSH**: key login from `exb-gen` to the other two without a passphrase prompt. Connect to each
    once by the exact value in the roles file, so the host key is known; the scripts use
    `BatchMode=yes` and fail on an unknown key.
 9. **Time synchronisation** on all three: `timedatectl show -p NTPSynchronized` prints
@@ -111,13 +112,13 @@ L=scripts/pve-thread-layout.sh
 ssh root@pve3 'bash -s -- ps'     < $L                     # read-only: where the threads run now
 ssh root@pve3 'bash -s -- apply'  < $L                     # moves the helper threads; repeatable
 ssh root@pve3 'bash -s -- verify' < $L > thread-layout.txt # read-only: every thread's affinity
-scp thread-layout.txt exb-sut:
+scp thread-layout.txt exb-gen:
 ```
 
 `apply` checks that each process is the named guest before it moves anything. Run `ps` once more
 while `measure-guest-steal.sh` sends packets. The campaign reads the file from
 `BENCH_HOST_THREAD_LAYOUT_FILE` and refuses to start when a thread is elsewhere or the file is older
-than the last guest start. Then, on `exb-sut`:
+than the last guest start. Then, on `exb-gen`:
 
 ```bash
 scripts/measure-guest-steal.sh --roles-file ~/role-hosts.env   # about 90 s; every row must be ok
@@ -125,25 +126,25 @@ scripts/measure-guest-steal.sh --roles-file ~/role-hosts.env   # about 90 s; eve
 
 It loads each guest with CPU, with small packets and with both. The limit is the gate's 0.5 %.
 
-On `exb-sut`, in the checkout:
+On `exb-gen`, in the checkout:
 
 ```bash
 source ~/role-hosts.env
 
 # ping and iperf3, load generator -> SUT
-ssh "$BENCH_LOADGEN_HOST" ping -c 50 "$BENCH_SUT_HOST"
-iperf3 -s -1 -D
-ssh "$BENCH_LOADGEN_HOST" iperf3 -c "$BENCH_SUT_HOST" -P 4 -t 10
+ping -c 50 "${BENCH_SUT_HOST##*@}"
+ssh "$BENCH_SUT_HOST" iperf3 -s -1 -D
+iperf3 -c "${BENCH_SUT_HOST##*@}" -P 4 -t 10
 
 # ping and iperf3, SUT -> database
-ping -c 50 "${BENCH_DB_HOST##*@}"
+ssh "$BENCH_SUT_HOST" ping -c 50 "${BENCH_DB_HOST##*@}"
 ssh "$BENCH_DB_HOST" iperf3 -s -1 -D
-iperf3 -c "${BENCH_DB_HOST##*@}" -P 4 -t 10
+ssh "$BENCH_SUT_HOST" iperf3 -c "${BENCH_DB_HOST##*@}" -P 4 -t 10
 
 # steal at idle (column st), free disk, commit and modified tracked files
-for h in "" "$BENCH_DB_HOST" "$BENCH_LOADGEN_HOST"; do
+for h in "" "$BENCH_DB_HOST" "$BENCH_SUT_HOST"; do
   run() { if [[ -n "$h" ]]; then ssh "$h" "$1"; else bash -c "$1"; fi; }
-  echo "== ${h:-sut}"
+  echo "== ${h:-loadgen}"
   run "vmstat 1 10"
   run "df -h / $PWD"
   run "git -C $PWD rev-parse HEAD; git -C $PWD status --porcelain --untracked-files=no"
@@ -161,10 +162,11 @@ baseline in the profile. They are checks, not results of any scenario.
 
 ## 3. Run, in this order
 
-On `exb-sut`, in the checkout, inside `tmux` so that a dropped VPN session does not end the run:
+On `exb-gen`, in the checkout, inside `tmux` so that a dropped VPN session does not end the run. Turn
+the status line off (`tmux set -g status off`), because it is redrawn periodically:
 
 ```bash
-export JDK25_HOME=/opt/jdk25
+export JDK25_HOME=/opt/jdk25          # path on exb-sut
 export BENCHMARK_HARDWARE_PROFILE=lab-pve-vm-amd64
 export BENCH_HOST_FACTS_FILE=$HOME/host-facts.json
 export BENCH_ROLES_FILE=$HOME/role-hosts.env
@@ -176,22 +178,24 @@ The campaign boot-verifies the selected arms against the database on `exb-db` be
 step and does not start measuring without a pass (`boot-verify.log`, `entry-conditions.txt`). A
 failed pass writes `campaign-end.json` with the failure and is copied off like any other ending.
 
-**Copy-off runs alongside every campaign**, including the debug one: after each leg the campaign
-waits for an acknowledgement. Once the campaign has printed its `exploratory campaign:` line, start
-this on your own machine (Git Bash, in your checkout, with key login to `exb-sut`), with the same
-`<name>` as the campaign's `--output-dir`:
+**Run every campaign on `exb-gen` inside `tmux`.** It does not depend on your machine: the results stay
+on the guest, and free disk is the limit (section 4). Pull them after the campaign has ended, from your
+own machine (Git Bash, in your checkout, with key login to `exb-gen`): a pull during a measurement window
+is work beside the load driver. Use the same `<name>` as the campaign's `--output-dir`:
 
 ```bash
-scripts/pull-axis-campaign.sh --from exb-sut \
+scripts/pull-axis-campaign.sh --from exb-gen \
   --campaign <checkout>/results/raw/kernel-version-axis/lab-pve-vm-amd64/<name> \
   --to results/raw/kernel-version-axis/lab-pve-vm-amd64/<name>
 ```
 
 **Host virtio CPU runs alongside too.** Guest CPU per request excludes the work of the vhost threads.
-Start this on your own machine before the campaign, and stop it with Ctrl-C after the campaign ends:
+Start this on your own machine before the campaign, and stop it with Ctrl-C after the campaign ends. If
+the connection drops, the campaign goes on; start the command again with `>>`. Only the trials that ran
+in the gap are left without this figure:
 
 ```bash
-ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh > <name>-host-cpu.txt
+ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh >> <name>-host-cpu.txt
 ```
 
 After the last copy-off, `scripts/attach-host-virtio-cpu.sh <local campaign dir> <name>-host-cpu.txt`
@@ -222,19 +226,25 @@ find $AXIS/<name>-debug -name role-gates.json -exec \
 
 The gates are `role_commits_equal`, `guest_steal` and `clocks_close`.
 
-### Step 2: read the runner's CPU cost
+### Step 2: read what the harness costs
 
 ```bash
 find $AXIS/<name>-debug -name orchestrator-cost.json -exec \
-  jq -r '[input_filename, .status, .cpu_seconds, .mean_cores, .share_of_host_cpu_pct] | @tsv' {} +
+  jq -r '[input_filename, .sut_side.status, .sut_side.cpu_seconds, .sut_side.share_of_host_cpu_pct,
+          .control_connections.same_connection_after_window] | @tsv' {} +
+find $AXIS/<name>-debug -name role-gates.json -exec \
+  jq -r '[input_filename, .host_cpu.roles.loadgen.busy_pct, .host_cpu.roles.loadgen.max_cpu_busy_pct] | @tsv' {} +
 ```
 
-`status` must be `measured`. `share_of_host_cpu_pct` is the runner's share of the 4 vCPUs over the
-measurement window; `not_included` in the file lists what it leaves out. No script gates on it and
-no threshold is defined. Report the values before going on. **If the cost is not negligible against
-the differences you expect to read between arms, stop here**: report it and propose moving the
-orchestrator to `exb-gen`. The scripts require the runner on `exb-sut`, so that is a code change,
-not a setting.
+- `sut_side` is the sampler's own CPU time on `exb-sut` and its share of the 4 vCPUs; its `status` must be
+  `measured`. It is all the harness runs there during a window: the runner opens its SSH connections before
+  the warm-up, sends nothing over them during the window (no keepalive either) and collects the sampler's
+  file afterwards. `same_connection_after_window` is `false` when a connection had to be opened again.
+- `host_cpu.roles.loadgen` is the utilisation of `exb-gen` over the window, for the whole guest and for its
+  busiest vCPU. A leg step repeats it in `claim-status.json` beside the saturation verdict
+  (`latency_percentile_eligibility`). When it is near 100 %, the load generator limits the rate.
+
+No script gates on either and no threshold is defined. Report the values before going on.
 
 ### Step 3: endurance check
 
@@ -258,12 +268,18 @@ scripts/run-kernel-version-axis-campaign.sh --legs 'C->G,G->H,C->H' --repeats 5 
 
 The warmup and measurement windows alone come to 4 h per `light` repeat and 36 min per `heavy`
 repeat of three legs, so about 20 h and 3 h at 5 repeats. Start-up, seeding and copy-off add to it.
-`--contracts light` or `--contracts heavy` runs one of the two.
+`--contracts light` or `--contracts heavy` runs one of the two. One leg at a time takes about 8 h; a
+later leg can go into the same `--output-dir` once the earlier results are pulled.
+
+The summary splits the target's CPU per request into user and system time. The network path is in
+system time and dilutes a relative change in total CPU, so read a change in the jar's own code from
+the user time. System time can differ between arms too, when a version makes different system calls.
 
 ## 4. Artefact budget
 
 - **JFR only in diagnostic runs**, never in a campaign; the guests have no room for large raw
-  artefacts. A diagnostic run is one runner call outside a campaign:
+  artefacts. A diagnostic run is one runner call outside a campaign, started on `exb-sut` with a second
+  roles file without `BENCH_ORCHESTRATOR_ROLE` (JFR is refused from `exb-gen`):
 
   ```bash
   BENCH_TOPOLOGY=single-host-vm-bridge scripts/run-entity-read-by-id.sh \
@@ -273,10 +289,11 @@ repeat of three legs, so about 20 h and 3 h at 5 repeats. Start-up, seeding and 
   ```
 
   Raw `.jfr` files are not published.
-- **Copy off after every leg** with the pull script (section 3). It copies, verifies checksums,
+- **Copy off** with the pull script (section 3). It copies, verifies checksums,
   acknowledges, and deletes nothing on the guest. It ends once `campaign-end.json` or
-  `campaign-stop.json` is pulled, and a dropped connection is retried. Keep your machine awake: a leg unacknowledged for 1800 s
-  (`BENCH_COPY_OFF_TIMEOUT_SECONDS`) stops the campaign. Do not use git to move results;
+  `campaign-stop.json` is pulled, and a dropped connection is retried. With
+  `--copy-off wait` a leg unacknowledged for 1800 s (`BENCH_COPY_OFF_TIMEOUT_SECONDS`) stops the
+  campaign. Do not use git to move results;
   `.gitignore` drops `resource-samples.csv`.
 - The `boot-verify/` directory is not in the copy-off manifests. Copy it with `scp` if you need the
   per-arm boot logs.
@@ -290,12 +307,12 @@ The campaign halts, says why, exits 3 and writes `campaign-stop.json` (`reason_c
 
 | `reason_code` | Meaning |
 |---|---|
-| `guest_unreachable` | SSH to `exb-db` or `exb-gen` fails 3 times, 10 s apart. With a literal address in the roles file, a changed DHCP address looks like this. A guest that goes silent during a trial ends the trial's SSH connection after about 15 s without a reply, and the check then runs |
+| `guest_unreachable` | SSH to `exb-db` or `exb-sut` fails 3 times, 10 s apart. With a literal address in the roles file, a changed DHCP address looks like this. A guest that goes silent during a window is found when the window ends |
 | `guest_rebooted` | A guest's boot id differs from the start |
 | `guest_address_changed` | A role resolves to another address, another guest answers, or the guest no longer holds the address |
 | `guest_steal` | Steal on a guest over a measurement window exceeded 0.5 %. `role` is null; the trial's `role-gates.json` names the guests |
 | `free_disk_below_threshold` | See section 4 |
-| `copy_off_timeout` | A leg was not acknowledged in time |
+| `copy_off_timeout` | With `--copy-off wait`: a leg was not acknowledged in time |
 
 A failed `clocks_close` or `link_share` gate, a runner failure or a request error makes the step
 `unusable` (`exploratory-step.json` says why). The campaign goes on and ends with exit 1, as it does
@@ -340,7 +357,7 @@ these scripts.
      jq '{link_share: .gates.link_share, network_traffic}' {} +
    ```
 
-   Read the runner's CPU cost again (section 3, step 2) before going on.
+   Read the harness cost again (section 3, step 2) before going on.
 6. Run the pair of campaigns, each in its own directory and each with its own two files, with the
    copy-off pull for each:
 
@@ -367,7 +384,7 @@ by side, with no delta computed by the harness. The two directories are never su
 
 ## 7. Reading and reporting
 
-On `exb-sut` (the script needs `python3`):
+On `exb-gen` (the script needs `python3`):
 
 ```bash
 scripts/summarize-kernel-version-axis.sh $AXIS/<name>
@@ -375,7 +392,7 @@ scripts/summarize-kernel-version-axis.sh $AXIS/<name>
 
 The header reads "within-profile leg deltas, exploratory campaign, not a published claim". Per leg it
 prints throughput per run order and pooled, the order effect, CPU per request and RSS with their
-differences, and each arm's highest steal and runner share, from `comparison_eligible` steps only.
+differences, and each arm's highest steal, harness share of the SUT CPU and load-generator CPU, from `comparison_eligible` steps only.
 A leg whose eligible steps cover one order only, or more than one benchmark commit, gets no
 difference: keep all three checkouts on one commit for every step of a leg. Excluded steps are listed with
 their rejection codes; debug-contract and single-arm steps are printed as levels per arm; unusable

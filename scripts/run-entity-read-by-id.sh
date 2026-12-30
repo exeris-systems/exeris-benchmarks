@@ -9,8 +9,8 @@ set -euo pipefail
 #
 # Role hosts: [--sut-host <addr>] [--db-host <[user@]host>] [--loadgen-host <[user@]host>] [--roles-file <file>]
 #   Each role defaults to the local host; with none set, everything runs on this host over loopback.
-#   --sut-host      BENCH_SUT_HOST      address or name of THIS host as the load generator reaches it. The runner
-#                                       always runs on the SUT host: it starts, pins and samples the target locally.
+#   --sut-host      BENCH_SUT_HOST      address or name of the SUT host as the load generator reaches it. The runner
+#                                       runs there unless BENCH_ORCHESTRATOR_ROLE=loadgen.
 #   --db-host       BENCH_DB_HOST       PostgreSQL runs on that host (SSH destination), from the same compose file,
 #                                       image and init SQL, with host networking and no container cpuset; or from
 #                                       the distribution package when BENCH_DB_RUNTIME=native.
@@ -19,6 +19,9 @@ set -euo pipefail
 #   --roles-file    BENCH_ROLES_FILE    KEY=VALUE file holding the three hosts (and BENCH_DB_RUNTIME, BENCH_DB_REPO_DIR,
 #                                       BENCH_LOADGEN_REPO_DIR, BENCH_ROLE_SSH_OPTS): the one place addresses are
 #                                       read from. Template: runtime/env/role-hosts.example.env.
+#   BENCH_ORCHESTRATOR_ROLE=loadgen (environment or roles file; default sut): the runner is started on the
+#                                       load-generator host and reaches the SUT host over SSH outside the
+#                                       measurement window. --target-arm only; JFR and OS sidecars are refused.
 #   With a role on another host: requests and queries go straight to the resolved LAN address (no proxy, tunnel
 #   or forwarder); SSH carries control commands and the driver's stdout. Every role checkout must be on one commit
 #   or the run is refused. The trial directory gains roles/<role>/env.json, role-topology.json, role-gates.json
@@ -545,23 +548,17 @@ if [[ -n "$TARGET_ARM" ]]; then
   ARM_JDK_HOME_VAR="$(arm_json_field jdk_home_var)"
   TARGET_PORT="$(arm_json_field port)"
   BASE_URL="${TARGET_SCHEME}://localhost:${TARGET_PORT}"
-  ARM_ENV_FILE="${REPO_ROOT}/runtime/drivers/env/${TARGET_ARM}.env"
-  [[ -f "$ARM_ENV_FILE" ]] || { echo "ERROR: --target-arm $TARGET_ARM: missing env file $ARM_ENV_FILE" >&2; exit 1; }
-  [[ -f "${REPO_ROOT}/${ARM_JAR}" ]] || { echo "ERROR: --target-arm $TARGET_ARM: missing staged jar ${ARM_JAR} (scripts/build-kernel-version-axis-jars.sh)" >&2; exit 1; }
-  command -v ss >/dev/null 2>&1 || { echo "ERROR: --target-arm requires 'ss' to check that the arm's port is free" >&2; exit 1; }
-  if [[ -n "$(ss -ltnH "sport = :${TARGET_PORT}" 2>/dev/null)" ]]; then
-    echo "ERROR: --target-arm $TARGET_ARM: port ${TARGET_PORT} already has a listener; an arm is never moved to another port" >&2; exit 1
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/tools/bench/lib/target-arm.sh"
+  if [[ -n "$BENCH_ROLES_FILE" ]]; then
+    bench_roles_load_file "$BENCH_ROLES_FILE" || exit 1
   fi
-  ARM_JAVA_HOME="${!ARM_JDK_HOME_VAR:-}"
-  if [[ -z "$ARM_JAVA_HOME" ]]; then
-    ARM_JAVA_HOME="$(set +u; set -a; source "$ARM_ENV_FILE" >/dev/null 2>&1; printf '%s' "$ARM_JAVA_HOME")"
+  # With the runner on the load-generator host the SUT host answers these after the role preflight.
+  if [[ "${BENCH_ORCHESTRATOR_ROLE:-sut}" == "sut" ]]; then
+    bench_arm_resolve "$REPO_ROOT" "$ARM_JSON" || exit 1
+    # env.json, jcmd and every other JDK call of this run see the arm's JDK.
+    export JAVA_HOME="$ARM_JAVA_HOME" PATH="$ARM_JAVA_HOME/bin:$PATH"
   fi
-  [[ -x "$ARM_JAVA_HOME/bin/java" ]] || { echo "ERROR: --target-arm $TARGET_ARM: no java at '${ARM_JAVA_HOME}/bin/java' (set ${ARM_JDK_HOME_VAR})" >&2; exit 1; }
-  export "${ARM_JDK_HOME_VAR}=${ARM_JAVA_HOME}"
-  # env.json, jcmd and every other JDK call of this run see the arm's JDK.
-  export JAVA_HOME="$ARM_JAVA_HOME" PATH="$ARM_JAVA_HOME/bin:$PATH"
-  ARM_PID_FILE="$(unset EXTERNAL_PID_FILE; set +u; source "$ARM_ENV_FILE" >/dev/null 2>&1; printf '%s' "$EXTERNAL_PID_FILE")"
-  [[ -n "$ARM_PID_FILE" ]] || { echo "ERROR: $ARM_ENV_FILE sets no EXTERNAL_PID_FILE" >&2; exit 1; }
   ARM_LOG_FILE="/tmp/exeris-${TARGET_ARM}-${TARGET_PORT}.log"
   # An arm gets no connection-acquisition timeout from the harness, as on the
   # kernel-version-axis path that launches both arms of a leg.
@@ -569,9 +566,24 @@ if [[ -n "$TARGET_ARM" ]]; then
 fi
 
 # Role placement. With no role parameter set this resolves to "all local" and
-# changes nothing below. Otherwise the runner stays on the SUT host, and the
-# database and/or the load driver run on the named hosts.
+# changes nothing below. Otherwise the runner is on the SUT host, and the
+# database and/or the load driver run on the named hosts; or, with
+# BENCH_ORCHESTRATOR_ROLE=loadgen, the runner is on the load-generator host.
 bench_roles_configure "$REPO_ROOT" || exit 1
+if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+  if [[ -z "$TARGET_ARM" && "$BOOT_VERIFY_ONLY_SET" != "1" ]]; then
+    echo "ERROR: BENCH_ORCHESTRATOR_ROLE=loadgen measures a kernel-version axis arm only: set --target-arm." >&2
+    exit 1
+  fi
+  if [[ "$ENABLE_JFR" == "true" || "${BENCH_OS_SIDECARS:-0}" == "1" || "$BACKEND_EVIDENCE_REQUIRED" == "1" ]]; then
+    echo "ERROR: --enable-jfr, BENCH_OS_SIDECARS=1 and BENCHMARK_REQUIRE_BACKEND_EVIDENCE=1 need the runner on the SUT host (BENCH_ORCHESTRATOR_ROLE=sut)." >&2
+    exit 1
+  fi
+  if [[ -n "${JAVA_TOOL_OPTIONS:-}${JDK_JAVA_OPTIONS:-}" ]]; then
+    echo "ERROR: JAVA_TOOL_OPTIONS / JDK_JAVA_OPTIONS are not passed on to the SUT host; unset them or use EXERIS_JAVA_OPTS." >&2
+    exit 1
+  fi
+fi
 if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
   if [[ "$CLAIM_SCOPE" != "exploratory" ]]; then
     echo "ERROR: a run with a role on another host is exploratory-only (got --claim-scope $CLAIM_SCOPE): no contract of this runner is defined for a network path between the roles." >&2
@@ -1021,6 +1033,18 @@ if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
   if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
     bench_roles_loadgen_assert_script "$REPO_ROOT" "$SCENARIO_DIR/wrk.lua" || exit 1
   fi
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    # The JDK homes name paths on the SUT host.
+    for _jdk_home_var in $(jq -r '[.arms[].jdk_home_var] | unique[]' runtime/drivers/kernel-version-axis-arms.json | tr -d '\r'); do
+      [[ -z "${!_jdk_home_var:-}" ]] || BENCH_ROLE_SUT_ENV+=("${_jdk_home_var}=${!_jdk_home_var}")
+    done
+    bench_role_tmp sut || exit 1
+    SUT_TRIAL_DIR="${BENCH_ROLE_REMOTE_TMP[sut]}/trial"
+    if [[ -n "$TARGET_ARM" ]]; then
+      _arm_paths="$(bench_role_sut_agent check-arm "$TARGET_ARM")" || exit 1
+      ARM_JAVA_HOME="${_arm_paths%%$'\t'*}"
+    fi
+  fi
 fi
 
 mkdir -p "$OUTPUT_DIR"
@@ -1279,39 +1303,38 @@ pgjdbc_fair_params() {
   printf '%s' "${BENCH_PGJDBC_FAIR_PARAMS:-preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false}"
 }
 
-# Starts the arm with its env file's own EXTERNAL_START_CMD, in a subshell that
-# exports what every arm gets identically. The process is not a child of this
-# shell; it is tracked through the env file's pid file.
+# Starts the arm (tools/bench/lib/target-arm.sh) with what every arm gets identically.
+# With the runner on the load-generator host TARGET_APP_PID is a pid on the SUT host.
 launch_target_arm() {
   local fair
   fair="$(pgjdbc_fair_params)"
   echo "[step 6/9] Starting kernel-version axis arm ${ARM_NAME} (${TARGET_ARM}) on port ${TARGET_PORT}, JDK ${ARM_JAVA_HOME}"
   echo "[step 6/9] pgjdbc fairness params (identical on every arm): ${fair}"
-  if [[ -n "$(ss -ltnH "sport = :${TARGET_PORT}" 2>/dev/null)" ]]; then
-    echo "ERROR: port ${TARGET_PORT} has a listener; an arm is never moved to another port" >&2
-    exit 1
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    local name
+    local -a sut_env=("${BENCH_ROLE_SUT_ENV[@]}")
+    for name in $(compgen -e EXERIS_); do BENCH_ROLE_SUT_ENV+=("${name}=${!name}"); done
+    BENCH_ROLE_SUT_ENV+=(
+      "EXERIS_DB_JDBC_URL=jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${fair}"
+      EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark
+      "EXERIS_DB_POOL_MIN_SIZE=$EXERIS_DB_POOL_MIN_SIZE" "EXERIS_DB_POOL_MAX_SIZE=$EXERIS_DB_POOL_MAX_SIZE"
+      "SERVER_CPU_AFFINITY=$CPU_AFFINITY" "EXERIS_HTTP_BIND_HOST=${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST}")
+    TARGET_APP_PID="$(bench_role_sut_agent start-arm "$TARGET_ARM")" || exit 1
+    BENCH_ROLE_SUT_ENV=("${sut_env[@]}" "JAVA_HOME=${ARM_JAVA_HOME}" "PATH=${ARM_JAVA_HOME}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+  else
+    (
+      export EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${fair}"
+      export EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark
+      export EXERIS_DB_POOL_MIN_SIZE EXERIS_DB_POOL_MAX_SIZE
+      export SERVER_CPU_AFFINITY="$CPU_AFFINITY"
+      if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
+        export EXERIS_HTTP_BIND_HOST="${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST}"
+      fi
+      bench_arm_start "$ARM_ENV_FILE" "$TARGET_PORT" "$ARM_PID_FILE"
+    ) || exit 1
+    TARGET_APP_PID="$(cat "$ARM_PID_FILE")"
   fi
-  rm -f "$ARM_PID_FILE"
-  (
-    export EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?${fair}"
-    export EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark
-    export EXERIS_DB_POOL_MIN_SIZE EXERIS_DB_POOL_MAX_SIZE
-    export SERVER_CPU_AFFINITY="$CPU_AFFINITY"
-    if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
-      export EXERIS_HTTP_BIND_HOST="${EXERIS_HTTP_BIND_HOST:-$TARGET_HOST}"
-    fi
-    unset EXERIS_DB_CONNECTION_TIMEOUT_MS EXTERNAL_PID_FILE
-    set -a
-    # shellcheck source=/dev/null
-    source "$ARM_ENV_FILE" >/dev/null 2>&1
-    set +a
-    eval "$EXTERNAL_START_CMD"
-  )
-  TARGET_APP_PID="$(cat "$ARM_PID_FILE" 2>/dev/null || true)"
-  if [[ -z "$TARGET_APP_PID" ]]; then
-    echo "ERROR: the start command of $ARM_ENV_FILE wrote no pid to $ARM_PID_FILE" >&2
-    exit 1
-  fi
+  [[ "$TARGET_APP_PID" =~ ^[0-9]+$ ]] || { echo "ERROR: arm ${ARM_NAME} was started without a pid" >&2; exit 1; }
   TARGET_APP_STARTED=1
   mark_run_phase launch
 }
@@ -1319,40 +1342,43 @@ launch_target_arm() {
 # Checks the live process against the manifest and records what it runs with.
 verify_and_record_target_arm() {
   local identity="$OUTPUT_DIR/arm-identity.txt"
-  if ! "$REPO_ROOT/tools/verify-kernel-version-axis-identity.sh" "$TARGET_ARM" "$TARGET_PORT" > "$identity" 2>&1; then
-    cat "$identity" >&2
-    echo "ERROR: the live process on port $TARGET_PORT is not arm $TARGET_ARM; see $identity" >&2
-    exit 1
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    if ! ARM_PROVENANCE_JSON="$(bench_role_sut_agent identity "$TARGET_ARM" "$TARGET_APP_PID" 2>"$identity")"; then
+      cat "$identity" >&2
+      echo "ERROR: the live process on port $TARGET_PORT is not arm $TARGET_ARM; see $identity" >&2
+      exit 1
+    fi
+  else
+    if ! "$REPO_ROOT/tools/verify-kernel-version-axis-identity.sh" "$TARGET_ARM" "$TARGET_PORT" > "$identity" 2>&1; then
+      cat "$identity" >&2
+      echo "ERROR: the live process on port $TARGET_PORT is not arm $TARGET_ARM; see $identity" >&2
+      exit 1
+    fi
+    ARM_PROVENANCE_JSON="$(bench_arm_provenance "$REPO_ROOT" "$ARM_JSON" "$TARGET_APP_PID")" || exit 1
   fi
-  local jvm_flags jdk_version jdbc_params jar_sha
-  jvm_flags="$(tr '\0' '\n' < "/proc/$TARGET_APP_PID/cmdline" \
-    | awk 'NR == 1 { next } $0 == "-jar" { exit } { print }' | jq -R . | jq -cs .)"
-  jdk_version="$("/proc/$TARGET_APP_PID/exe" -XshowSettings:properties -version 2>&1 \
-    | awk -F' = ' '/java\.runtime\.version/ { print $2; exit }')"
-  jdbc_params="$(tr '\0' '\n' < "/proc/$TARGET_APP_PID/environ" \
-    | awk '/^EXERIS_DB_JDBC_URL=/ { i = index($0, "?"); if (i) print substr($0, i + 1); exit }')"
-  jar_sha="$(sha256sum "$REPO_ROOT/$ARM_JAR" | awk '{print $1}')"
-  if [[ -z "$jdk_version" || -z "$jdbc_params" ]]; then
-    echo "ERROR: could not read the JDK version or the JDBC parameters of the running arm (pid $TARGET_APP_PID)" >&2
-    exit 1
-  fi
-  ARM_PROVENANCE_JSON="$(jq -c \
-    --arg sha "$jar_sha" --arg jdk "$jdk_version" --arg jdbc "$jdbc_params" --argjson flags "$jvm_flags" \
-    '{target_id, arm, staged_jar, staged_jar_sha256: $sha, kernel_group_id, kernel_version,
-      jdk_version: $jdk, jvm_flags: $flags, jdbc_params: $jdbc}' <<<"$ARM_JSON")"
   echo "[step 6/9] Arm identity verified -> $identity"
 }
 
 stop_target_arm() {
-  local i
-  kill "$TARGET_APP_PID" >/dev/null 2>&1 || true
-  # Not a child of this shell, so `wait` would return at once.
-  for i in $(seq 1 60); do
-    kill -0 "$TARGET_APP_PID" >/dev/null 2>&1 || return 0
-    sleep 0.5
-  done
-  echo "WARN: arm pid $TARGET_APP_PID still alive after 30 s; sending SIGKILL" >&2
-  kill -9 "$TARGET_APP_PID" >/dev/null 2>&1 || true
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    bench_role_sut_agent stop-arm "$TARGET_APP_PID" || true
+  else
+    bench_arm_stop "$TARGET_APP_PID"
+  fi
+}
+
+target_alive() {
+  [[ "$TARGET_APP_STARTED" -eq 1 && -n "$TARGET_APP_PID" ]] || return 1
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    bench_role_sut_agent alive "$TARGET_APP_PID"
+  else
+    kill -0 "$TARGET_APP_PID" >/dev/null 2>&1
+  fi
+}
+
+# Copies the arm's log from the SUT host into the trial directory.
+pull_target_log() {
+  bench_role_ssh "$BENCH_ROLE_SUT_DEST" "cat $(_bench_role_sq "$ARM_LOG_FILE")" > "$OUTPUT_DIR/target-app.log" 2>/dev/null || true
 }
 
 resolve_target_artifact() {
@@ -1439,6 +1465,10 @@ cleanup() {
   if command -v bench_stop_resource_sampler >/dev/null 2>&1; then
     bench_stop_resource_sampler || true
   fi
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    bench_roles_check_connections || true
+    bench_role_sut_agent sampler-stop "$SUT_TRIAL_DIR" >/dev/null 2>&1 || true
+  fi
   # Stop OS sidecars on any exit path (guarded: trap may fire before assignment).
   if [[ -n "${TARGET_PIDSTAT_PID:-}" ]]; then
     bench_stop_pidstat_sampler "$TARGET_PIDSTAT_PID" "${TARGET_PIDSTAT_CSV:-/dev/null}" 2>/dev/null || true
@@ -1453,7 +1483,7 @@ cleanup() {
   # OOM seen after this is a teardown-phase kill. Written even on the OOM-killed path
   # so the constrained wrapper can split "died in measure" from "died after measure".
   local target_alive_at_teardown=0
-  if [[ "$TARGET_APP_STARTED" -eq 1 ]] && [[ -n "$TARGET_APP_PID" ]] && kill -0 "$TARGET_APP_PID" >/dev/null 2>&1; then
+  if target_alive; then
     target_alive_at_teardown=1
   fi
   if [[ -n "${OUTPUT_DIR:-}" ]]; then
@@ -1469,11 +1499,13 @@ cleanup() {
       wait "$TARGET_APP_PID" 2>/dev/null || true
     fi
   fi
-  if [[ -n "$TARGET_ARM" && "$TARGET_APP_STARTED" -eq 1 && -f "$ARM_LOG_FILE" ]]; then
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    [[ "$TARGET_APP_STARTED" -ne 1 ]] || pull_target_log
+  elif [[ -n "$TARGET_ARM" && "$TARGET_APP_STARTED" -eq 1 && -f "$ARM_LOG_FILE" ]]; then
     cp "$ARM_LOG_FILE" "$OUTPUT_DIR/target-app.log" 2>/dev/null || true
   fi
   # An arm's pid file is removed only for a process this run started.
-  if [[ -z "$TARGET_ARM" || "$TARGET_APP_STARTED" -eq 1 ]]; then
+  if [[ "$BENCH_ROLE_SUT_REMOTE" != "1" ]] && [[ -z "$TARGET_ARM" || "$TARGET_APP_STARTED" -eq 1 ]]; then
     rm -f "$TARGET_PID_FILE"
   fi
   echo "[cleanup] Stopping benchmark DB..."
@@ -1489,7 +1521,7 @@ mark_run_phase setup
 
 echo "[entity-read-by-id] claim_scope=$CLAIM_SCOPE profile=$PROFILE driver=$DRIVER transport=$TRANSPORT_MODE duration=$DURATION warmup=$WARMUP threads=$THREADS connections=$CONNECTIONS target_runtime=$TARGET_RUNTIME target_build=$TARGET_BUILD effective_runtime=$TARGET_RUNTIME_EFFECTIVE target_app=$TARGET_APP_NAME skip_target_build=$SKIP_TARGET_BUILD db_pool_min=$EXERIS_DB_POOL_MIN_SIZE db_pool_max=$EXERIS_DB_POOL_MAX_SIZE db_conn_timeout_ms=${EXERIS_DB_CONNECTION_TIMEOUT_MS:-<default>} output=$OUTPUT_DIR"
 if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
-  echo "[entity-read-by-id] roles: topology=${BENCH_TOPOLOGY:-<not recorded>} sut=local(${BENCH_ROLE_HOSTNAME[sut]}) target_url=$BASE_URL db=$([[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && echo "${BENCH_ROLE_DB_DEST}(${DB_HOST_ADDR}:${DB_PORT})" || echo local) loadgen=$([[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]] && echo "${BENCH_ROLE_LOADGEN_DEST}" || echo local) commit=${BENCH_ROLE_COMMIT[sut]}"
+  echo "[entity-read-by-id] roles: topology=${BENCH_TOPOLOGY:-<not recorded>} orchestrator=$(bench_roles_here) sut=${BENCH_ROLE_SUT_DEST:-local}(${BENCH_ROLE_HOSTNAME[sut]}) target_url=$BASE_URL db=$([[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && echo "${BENCH_ROLE_DB_DEST}(${DB_HOST_ADDR}:${DB_PORT})" || echo local) loadgen=$([[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]] && echo "${BENCH_ROLE_LOADGEN_DEST:-local}" || echo local) commit=${BENCH_ROLE_COMMIT[sut]}"
   if [[ -n "$CPU_AFFINITY" || -n "$CLIENT_CPU_AFFINITY" ]]; then
     echo "NOTE: [roles] --cpu-affinity/--client-cpu-affinity select CPUs of the host each process runs on. On a guest these are guest CPUs, not host CPUs, and isolate no core; recorded as such in role-topology.json."
   fi
@@ -1527,12 +1559,20 @@ if [[ "$BOOT_VERIFY_ONLY_SET" == "1" ]]; then
   read -r -a boot_selectors <<<"$BOOT_VERIFY_ONLY"
   echo "[boot-verify] Verifying ${boot_selectors[*]} against ${DB_HOST_ADDR}:${DB_PORT} (no measurement follows)"
   set +e
-  EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?$(pgjdbc_fair_params)" \
-  EXERIS_DB_USERNAME=benchmark \
-  EXERIS_DB_PASSWORD=benchmark \
-  LOG_DIR="$OUTPUT_DIR/boot-logs" \
-    ./scripts/verify-kernel-version-axis-boot.sh "${boot_selectors[@]}" > "$OUTPUT_DIR/boot-verify.log" 2>&1
-  boot_rc=$?
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    BENCH_ROLE_SUT_ENV+=("EXERIS_DB_JDBC_URL=jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?$(pgjdbc_fair_params)"
+      EXERIS_DB_USERNAME=benchmark EXERIS_DB_PASSWORD=benchmark)
+    bench_role_sut_agent boot-verify "$SUT_TRIAL_DIR" "${boot_selectors[@]}"
+    boot_rc=$?
+    bench_role_pull sut "$SUT_TRIAL_DIR" "$OUTPUT_DIR" || boot_rc=1
+  else
+    EXERIS_DB_JDBC_URL="jdbc:postgresql://${DB_HOST_ADDR}:$DB_PORT/benchmark_db?$(pgjdbc_fair_params)" \
+    EXERIS_DB_USERNAME=benchmark \
+    EXERIS_DB_PASSWORD=benchmark \
+    LOG_DIR="$OUTPUT_DIR/boot-logs" \
+      ./scripts/verify-kernel-version-axis-boot.sh "${boot_selectors[@]}" > "$OUTPUT_DIR/boot-verify.log" 2>&1
+    boot_rc=$?
+  fi
   set -e
   tail -n 6 "$OUTPUT_DIR/boot-verify.log"
   echo "[boot-verify] exit=$boot_rc -> $OUTPUT_DIR/boot-verify.log"
@@ -1554,9 +1594,9 @@ bash "$CAPTURE_DB_DIAGNOSTICS_SCRIPT"
 # Step 5: Capture env
 echo "[step 5/9] Capturing environment..."
 if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
-  # One capture per role host: this host as the SUT, then every role on another
+  # One capture per role host: this host, then every role on another
   # host from its own checkout, collected under roles/<role>/env.json.
-  ./scripts/capture-env.sh --profile "$PROFILE" --tool "$TOOL_NAME" --role sut > "$OUTPUT_DIR/env.json"
+  ./scripts/capture-env.sh --profile "$PROFILE" --tool "$TOOL_NAME" --role "$(bench_roles_here)" > "$OUTPUT_DIR/env.json"
   bench_roles_capture_envs "$OUTPUT_DIR" "$PROFILE" "$TOOL_NAME"
   echo "[step 5/9] Role env captures: $(cd "$OUTPUT_DIR" && ls roles/*/env.json | paste -sd' ' -)"
   echo "[step 5/9] Measuring clock offsets between the role hosts..."
@@ -1836,6 +1876,10 @@ mark_run_phase readiness
 echo "[step 6/9] Waiting for target readiness (<=${ENTITY_READ_TARGET_READINESS_SECONDS:-60}s)..."
 if ! wait_for_target; then
   echo "ERROR: benchmark target app failed readiness check within ${ENTITY_READ_TARGET_READINESS_SECONDS:-60}s" >&2
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    pull_target_log
+    TARGET_APP_LOG="$OUTPUT_DIR/target-app.log"
+  fi
   if [[ -f "$TARGET_APP_LOG" ]]; then
     echo "---- target-app.log (tail) ----"
     tail -n 60 "$TARGET_APP_LOG" || true
@@ -1913,13 +1957,18 @@ if [[ "$DRIVER" == "h2load" ]]; then
   fi
 fi
 
+if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+  # The connections every later command uses are open before the warm-up.
+  bench_roles_check_connections || { echo "ERROR: a role host does not answer; nothing was measured" >&2; exit 1; }
+fi
+
 mark_run_phase warmup
 echo "[step 6/9] Warmup ($WARMUP, driver=$DRIVER)..."
 if [[ "$BENCH_ROLE_LOADGEN_REMOTE" == "1" ]]; then
   # Same wrk invocation as below, run on the load-generator host from its checkout.
   bench_role_ssh "$BENCH_ROLE_LOADGEN_DEST" "$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" \
     wrk -t "$THREADS" -c "$CONNECTIONS" -d "$WARMUP" --script "$SCENARIO_DIR/wrk.lua" "$BASE_URL$ENTITY_READ_ENDPOINT_PATH")" > /dev/null \
-    || { echo "ERROR: warmup on ${BENCH_ROLE_LOADGEN_DEST} failed (exit $?); the target is not measured cold" >&2; exit 1; }
+    || { echo "ERROR: warmup on ${BENCH_ROLE_LOADGEN_DEST:-this host} failed (exit $?); the target is not measured cold" >&2; exit 1; }
 elif [[ "$DRIVER" == "h2load" ]]; then
   h2load "${H2LOAD_FLAGS[@]}" -c "$CONNECTIONS" -t "$THREADS" -D "$WARMUP_SECONDS" "$BASE_URL$ENTITY_READ_ENDPOINT_PATH" > /dev/null 2>&1 || true
 else
@@ -1942,7 +1991,10 @@ fi
 RESOURCE_SAMPLES_CSV="$OUTPUT_DIR/resource-samples.csv"
 RESOURCE_METRICS_JSON="$OUTPUT_DIR/resource-metrics.json"
 RESOURCE_TARGET_PID=""
-if command -v bench_start_resource_sampler >/dev/null 2>&1; then
+if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+  echo "[step 6.6/9] Starting target resource sampler on the SUT host for pid=$TARGET_APP_PID (local file, collected after the window)"
+  bench_role_sut_agent sampler-start "$TARGET_APP_PID" "$SUT_TRIAL_DIR" || exit 1
+elif command -v bench_start_resource_sampler >/dev/null 2>&1; then
   if [[ "$TARGET_APP_STARTED" -eq 1 && -n "$TARGET_APP_PID" ]]; then
     RESOURCE_TARGET_PID="$TARGET_APP_PID"
   else
@@ -2029,8 +2081,12 @@ else
     # request path (WRK_REQUEST_PATH) are resolved there, and --client-cpu-affinity
     # is applied there. Its stdout comes back over SSH and is parsed below.
     LOAD_REMOTE_CMD="$(bench_roles_loadgen_command "$CLIENT_CPU_AFFINITY" "$WRK_REQUEST_PATH" "${LOAD_CMD[@]}")"
-    LOAD_CMD=(ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$BENCH_ROLE_LOADGEN_DEST" "$LOAD_REMOTE_CMD")
-    echo "[step 7/9] Load driver on ${BENCH_ROLE_LOADGEN_DEST}: ${LOAD_REMOTE_CMD}"
+    if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+      LOAD_CMD=(bash -c "$LOAD_REMOTE_CMD")
+    else
+      LOAD_CMD=(ssh -n "${BENCH_ROLE_SSH_ARGS[@]}" "$BENCH_ROLE_LOADGEN_DEST" "$LOAD_REMOTE_CMD")
+    fi
+    echo "[step 7/9] Load driver on ${BENCH_ROLE_LOADGEN_DEST:-this host}: ${LOAD_REMOTE_CMD}"
     bench_roles_loadgen_record "$SCENARIO_DIR/wrk.lua" "$TOOL_NAME"
   elif [[ -n "$CLIENT_CPU_AFFINITY" ]]; then
     echo "[step 7/9] Pinning load driver via taskset: $CLIENT_CPU_AFFINITY (keep disjoint from target $CPU_AFFINITY)"
@@ -2043,8 +2099,12 @@ else
     # driver call, so the runner cost covers the measurement window only.
     bench_roles_sut_record
     [[ "$BENCH_ROLE_DB_REMOTE" == "1" ]] && bench_roles_db_record
+    # A pid on the SUT host means nothing in this host's process table.
+    ORCHESTRATOR_EXCLUDED_PID="${TARGET_APP_PID:-}"
+    [[ "$BENCH_ROLE_SUT_REMOTE" != "1" ]] || ORCHESTRATOR_EXCLUDED_PID=""
     bench_roles_steal_snapshot start
-    bench_roles_orchestrator_snapshot start "$$" "${TARGET_APP_PID:-}"
+    [[ "$BENCH_ROLE_SUT_REMOTE" != "1" ]] || bench_roles_connections_snapshot start
+    bench_roles_orchestrator_snapshot start "$$" "$ORCHESTRATOR_EXCLUDED_PID"
   fi
 
   if [[ "$PERF_STAT_REQUIRED" == "1" || "${BENCHMARK_CAPTURE_PERF_STAT:-0}" == "1" ]]; then
@@ -2082,7 +2142,11 @@ else
     LOAD_OUT=$("${LOAD_CMD[@]}" 2>&1)
   fi
   if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
-    bench_roles_orchestrator_snapshot end "$$" "${TARGET_APP_PID:-}"
+    bench_roles_orchestrator_snapshot end "$$" "$ORCHESTRATOR_EXCLUDED_PID"
+    if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+      bench_roles_connections_snapshot end
+      bench_roles_check_connections || true
+    fi
     bench_roles_steal_snapshot end
   fi
   echo "$LOAD_OUT"
@@ -2143,6 +2207,9 @@ fi
 if command -v bench_stop_resource_sampler >/dev/null 2>&1; then
   bench_stop_resource_sampler || true
 fi
+if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+  bench_role_sut_agent sampler-stop "$SUT_TRIAL_DIR" || true
+fi
 # Stop OS sidecars at the same boundary (converts raw tool output to CSV; no-op if
 # not started).
 if [[ -n "${TARGET_PIDSTAT_PID:-}" ]]; then
@@ -2154,7 +2221,7 @@ fi
 
 # Fail loudly if the target died during measurement or no requests completed: a
 # crashed/unreachable target must NOT be written out as a successful result.
-if [[ "$TARGET_APP_STARTED" -eq 1 && -n "$TARGET_APP_PID" ]] && ! kill -0 "$TARGET_APP_PID" 2>/dev/null; then
+if [[ "$TARGET_APP_STARTED" -eq 1 && -n "$TARGET_APP_PID" ]] && ! target_alive; then
   echo "ERROR: benchmark target (pid=$TARGET_APP_PID) died during measurement — run is INVALID (not a result)." >&2
   echo "ERROR: inspect $TARGET_APP_LOG and any hs_err_pid*.log / core dump in $REPO_ROOT." >&2
   [[ "$ENABLE_JFR" == "true" ]] && echo "NOTE: JFR was enabled. A SIGSEGV in JfrStorage::flush_regular_buffer from a virtual-thread frame is NOT a JDK flake — it means a custom JFR event was held (begin -> blocking op -> commit) across a virtual-thread unmount, flushing a stale carrier-bound buffer (reproducible on JDK 26 GA 26+35). --no-jfr is only a workaround to keep the run going, NOT a diagnosis. Fix is kernel-side: emit such events single-phase, after the blocking op. Check the target frame in hs_err_pid*.log (e.g. fixed for ConnectionAcquireEvent)."
@@ -2179,7 +2246,13 @@ mark_run_phase measure_complete
 
 # Summarize target resource samples (and, for a live JVM, augment with heap/NMT
 # breakdown via jcmd) while the target is still alive — cleanup kills it on exit.
-if command -v bench_summarize_resource_samples >/dev/null 2>&1 && [[ -f "$RESOURCE_SAMPLES_CSV" ]]; then
+if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+  echo "[step 7.5/9] Summarizing target resource usage on the SUT host -> $RESOURCE_METRICS_JSON"
+  bench_role_sut_agent collect "$TARGET_APP_PID" "$SUT_TRIAL_DIR" || true
+  bench_role_pull sut "$SUT_TRIAL_DIR" "$OUTPUT_DIR" \
+    || { echo "ERROR: the sampler's files could not be collected from the SUT host" >&2; exit 1; }
+  rm -f "$OUTPUT_DIR/.sampler-start"
+elif command -v bench_summarize_resource_samples >/dev/null 2>&1 && [[ -f "$RESOURCE_SAMPLES_CSV" ]]; then
   echo "[step 7.5/9] Summarizing target resource usage -> $RESOURCE_METRICS_JSON"
   bench_summarize_resource_samples "$RESOURCE_SAMPLES_CSV" "$RESOURCE_METRICS_JSON" || true
   if [[ -f "$RESOURCE_METRICS_JSON" ]]; then
@@ -2480,12 +2553,11 @@ if [[ -n "$TARGET_ARM" || "$LAB_CONTRACT" == "1" ]]; then
 fi
 
 if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
-  # Role placement, the three gates and the runner's own CPU cost on the SUT
-  # host. The result carries role_topology; a failed gate lowers its claim_scope.
+  # Role placement, the three gates and the runner's own CPU cost. The result carries role_topology; a failed gate lowers its claim_scope.
   ROLE_TOPOLOGY_FILE="$OUTPUT_DIR/role-topology.json"
   ROLE_GATES_FILE="$OUTPUT_DIR/role-gates.json"
   ORCHESTRATOR_COST_FILE="$OUTPUT_DIR/orchestrator-cost.json"
-  bench_roles_write_orchestrator_cost "$ORCHESTRATOR_COST_FILE" "${TARGET_APP_PID:-}"
+  bench_roles_write_orchestrator_cost "$ORCHESTRATOR_COST_FILE" "${ORCHESTRATOR_EXCLUDED_PID:-}" "$OUTPUT_DIR/resource-sampler-cost.json"
   bench_roles_write_gates "$ROLE_GATES_FILE"
   bench_roles_write_topology "$ROLE_TOPOLOGY_FILE" "$OUTPUT_DIR" "runtime/compose/entity-read-by-id-db.tuned.yml" \
     "$CPU_AFFINITY" "$CLIENT_CPU_AFFINITY" "$DB_PORT" "$TARGET_PORT"
@@ -2493,7 +2565,12 @@ if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
   # reproducibility-metadata.json carries the same lowered scope as the result.
   [[ "$BENCH_ROLE_GATES_OVERALL" == "pass" ]] || RESULT_CLAIM_SCOPE="descriptive_only"
   echo "[step 8/9] Role gates: $(jq -r '[.gates | to_entries[] | "\(.key)=\(.value.status)"] | join(" ")' "$ROLE_GATES_FILE") overall=$BENCH_ROLE_GATES_OVERALL -> $ROLE_GATES_FILE"
-  echo "[step 8/9] Runner CPU on the SUT host over the measurement window: $(jq -r 'if .status == "measured" then "\(.cpu_seconds) s over \(.window.wall_seconds) s = \(.share_of_host_cpu_pct) % of \(.host_logical_cpus) CPUs" else .status end' "$ORCHESTRATOR_COST_FILE") -> $ORCHESTRATOR_COST_FILE"
+  if [[ "$BENCH_ROLE_SUT_REMOTE" == "1" ]]; then
+    echo "[step 8/9] Load-generator CPU over the measurement window: $(jq -r '.host_cpu.roles.loadgen | "\(.busy_pct) % of \(.logical_cpus) CPUs, busiest \(.max_cpu_busy_pct) %"' "$ROLE_GATES_FILE")"
+    echo "[step 8/9] Resource sampler CPU on the SUT host: $(jq -r '.sut_side | if .status == "measured" then "\(.cpu_seconds) s over \(.lifetime_seconds) s = \(.share_of_host_cpu_pct) % of \(.host_logical_cpus) CPUs" else .status end' "$ORCHESTRATOR_COST_FILE") -> $ORCHESTRATOR_COST_FILE"
+  else
+    echo "[step 8/9] Runner CPU on the SUT host over the measurement window: $(jq -r 'if .status == "measured" then "\(.cpu_seconds) s over \(.window.wall_seconds) s = \(.share_of_host_cpu_pct) % of \(.host_logical_cpus) CPUs" else .status end' "$ORCHESTRATOR_COST_FILE") -> $ORCHESTRATOR_COST_FILE"
+  fi
 fi
 
 REPRO_FILE="$OUTPUT_DIR/reproducibility-metadata.json"

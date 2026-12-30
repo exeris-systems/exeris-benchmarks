@@ -271,8 +271,8 @@ bench_roles_configure() {
 
   BENCH_ROLE_MODE=1
 
-  if [[ "$topology" == "single-box-loopback" ]]; then
-    echo "ERROR: topology 'single-box-loopback' means all roles share one OS instance, but a role host is set (db='${BENCH_DB_HOST}', loadgen='${BENCH_LOADGEN_HOST}')." >&2
+  if [[ "$topology" == "single-box-loopback" || "$topology" == "single-guest-loopback" ]]; then
+    echo "ERROR: topology '${topology}' means all roles share one OS instance, but a role host is set (db='${BENCH_DB_HOST}', loadgen='${BENCH_LOADGEN_HOST}')." >&2
     return 1
   fi
 

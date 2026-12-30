@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Arithmetic of scripts/run-transport-cost-diagnostic.sh.
+
+transport-cost.py trial <trial-dir> <request-bytes> <rate> <clk-tck>   writes <trial-dir>/diagnostic.json
+transport-cost.py summary <run-dir>                                    writes <run-dir>/DIAGNOSTIC.md
+
+Inputs of a trial, all read on the target's host:
+  http-start.ss, http-end.ss   `ss -tinHO` of the target's client connections, first line "at <epoch us>"
+  db-start.ss, db-end.ss       the same for the target's connections to PostgreSQL
+  stat-start, stat-end         /proc/<pid>/stat at the same two moments
+  perf.csv                     `perf stat -x,` of the later system-call window
+"""
+import glob
+import json
+import os
+import re
+import sys
+
+LABEL = "DIAGNOSTIC ONLY - not a benchmark result, not a comparison"
+COUNTERS = ("segs_out", "segs_in", "data_segs_out", "data_segs_in", "bytes_received", "bytes_sent")
+
+
+def sockets(path):
+    lines = open(path).read().splitlines()
+    at = int(lines[0].split()[1])
+    out = {}
+    for line in lines[1:]:
+        fields = line.split()
+        # A counter that is still zero is left out by ss.
+        out[(fields[3], fields[4])] = {
+            k: int(m.group(1)) if (m := re.search(rf"(?<!\S){k}:(\d+)", line)) else 0 for k in COUNTERS}
+    return at, out
+
+
+def delta(directory, name, fixed):
+    t0, before = sockets(os.path.join(directory, name + "-start.ss"))
+    t1, after = sockets(os.path.join(directory, name + "-end.ss"))
+    if set(before) - set(after) or (fixed and set(after) - set(before)):
+        sys.exit(f"ERROR: {name} connections changed inside the window; the counters do not cover it")
+    zero = dict.fromkeys(COUNTERS, 0)
+    total = {k: sum(row[k] - before.get(c, zero)[k] for c, row in after.items()) for k in COUNTERS}
+    return (t1 - t0) / 1e6, total, before, after
+
+
+def per_request(total, requests):
+    r = {k: round(v / requests, 4) for k, v in total.items()}
+    return {"segments_sent": r["segs_out"], "segments_received": r["segs_in"],
+            "segments_with_data_sent": r["data_segs_out"], "segments_with_data_received": r["data_segs_in"],
+            "segments_without_data_sent": round(r["segs_out"] - r["data_segs_out"], 4),
+            "bytes_sent": round(r["bytes_sent"], 1), "bytes_received": round(r["bytes_received"], 1)}
+
+
+def trial(directory, request_bytes, rate, clk_tck):
+    seconds, http, before, after = delta(directory, "http", True)
+    # Every request of the driver is the same bytes, so received bytes count requests exactly.
+    for row in list(before.values()) + list(after.values()):
+        if row["bytes_received"] % request_bytes:
+            sys.exit(f"ERROR: a connection received {row['bytes_received']} bytes, not a multiple of {request_bytes}")
+    requests = http["bytes_received"] // request_bytes
+    achieved = requests / seconds
+    if not requests or abs(achieved / rate - 1) > 0.02:
+        sys.exit(f"ERROR: {achieved:.0f} requests/s in the window, {rate} asked for; the rate was not held")
+    _, db, db_before, db_after = delta(directory, "db", False)
+
+    def cpu(name):
+        fields = open(os.path.join(directory, name)).read().rsplit(")", 1)[1].split()
+        return int(fields[11]), int(fields[12])
+    (u0, s0), (u1, s1) = cpu("stat-start"), cpu("stat-end")
+    micros = lambda ticks: round(ticks / clk_tck * 1e6 / requests, 2)
+
+    calls, elapsed = {}, None
+    for line in open(os.path.join(directory, "perf.csv")):
+        f = line.strip().split(",")
+        if line.startswith("#") or len(f) < 5:
+            continue
+        if not f[0].isdigit():
+            sys.exit(f"ERROR: perf counted nothing for {f[2]}: {f[0]}")
+        if f[2].startswith("duration_time"):
+            elapsed = int(f[0]) / 1e9
+        else:
+            if float(f[4]) < 99.9:
+                sys.exit(f"ERROR: perf counted {f[2]} for only {f[4]} % of the window")
+            calls[f[2].split(":")[1].replace("sys_enter_", "")] = int(f[0])
+    if elapsed is None or "sys_enter" not in calls:
+        sys.exit("ERROR: perf.csv lacks duration_time or raw_syscalls:sys_enter")
+    traced = achieved * elapsed
+    total = calls.pop("sys_enter")
+    by_name = {k: round(v / traced, 4) for k, v in sorted(calls.items(), key=lambda i: -i[1]) if v}
+    by_name["other"] = round((total - sum(calls.values())) / traced, 4)
+    meta = json.load(open(os.path.join(directory, "trial.json")))
+    json.dump({
+        "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
+        "comparison_eligible": False, **meta,
+        "requested_rate": rate, "achieved_rate": round(achieved, 1),
+        "window_seconds": round(seconds, 3), "requests": requests,
+        "syscall_window_seconds": round(elapsed, 3),
+        "client_connections": len(after), "db_connections": [len(db_before), len(db_after)],
+        "client_side_per_request": per_request(http, requests),
+        "database_side_per_request": per_request(db, requests),
+        "syscalls_per_request": {"total": round(total / traced, 4), "by_name": by_name},
+        "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},
+    }, open(os.path.join(directory, "diagnostic.json"), "w"), indent=2)
+
+
+def summary(directory):
+    trials = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "*", "diagnostic.json")))]
+    if not trials:
+        sys.exit("ERROR: no trial")
+    out = [f"# {LABEL}", "",
+           "Transport cost of each server at a fixed rate, one section per server. The rows describe how a "
+           "server uses TCP and system calls; they rank nothing, carry no ratio and stay out of comparative "
+           "tables and CLAIMS.md.", "",
+           f"Light contract request `{trials[0]['endpoint']}`, {trials[0]['client_connections']} connections, "
+           f"topology `{trials[0]['topology']}`.", "",
+           "Segments: per-connection kernel counters (`ss -ti`) at both ends of a window, on the server's side "
+           "of each connection; loopback, so a segment can carry up to 64 KB and no wire packet is counted. "
+           "System calls: `perf stat` on the entry tracepoints of the server process, in a later window. "
+           "User and system time: `/proc/<pid>/stat` over the segment window, with no tracepoint enabled.", ""]
+    rows = [("TCP segments sent to the client", lambda t: t["client_side_per_request"]["segments_sent"]),
+            ("- of these without data (pure ACK)", lambda t: t["client_side_per_request"]["segments_without_data_sent"]),
+            ("TCP segments received from the client", lambda t: t["client_side_per_request"]["segments_received"]),
+            ("Response bytes", lambda t: t["client_side_per_request"]["bytes_sent"]),
+            ("TCP segments sent to PostgreSQL", lambda t: t["database_side_per_request"]["segments_sent"]),
+            ("TCP segments received from PostgreSQL", lambda t: t["database_side_per_request"]["segments_received"]),
+            ("System calls", lambda t: t["syscalls_per_request"]["total"])]
+    for server in sorted({t["server"] for t in trials}):
+        for rate in sorted({t["requested_rate"] for t in trials}):
+            own = [t for t in trials if t["server"] == server and t["requested_rate"] == rate]
+            if not own:
+                continue
+            names = sorted({n for t in own for n in t["syscalls_per_request"]["by_name"]},
+                           key=lambda n: -max(t["syscalls_per_request"]["by_name"].get(n, 0) for t in own))
+            table = rows + [(f"- `{n}`", lambda t, n=n: t["syscalls_per_request"]["by_name"].get(n, 0.0)) for n in names]
+            table += [("User time, us", lambda t: t["cpu_us_per_request"]["user"]),
+                      ("System time, us", lambda t: t["cpu_us_per_request"]["system"])]
+            out += [f"## {server}, {rate} requests/s", "",
+                    "| Per request | " + " | ".join(f"trial {t['trial']}" for t in own) + " |",
+                    "|---|" + "---:|" * len(own)]
+            out += [f"| {name} | " + " | ".join(str(get(t)) for t in own) + " |" for name, get in table] + [""]
+    open(os.path.join(directory, "DIAGNOSTIC.md"), "w").write("\n".join(out))
+
+
+if sys.argv[1] == "trial":
+    trial(sys.argv[2], *map(int, sys.argv[3:6]))
+else:
+    summary(sys.argv[2])

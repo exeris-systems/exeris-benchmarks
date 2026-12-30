@@ -382,7 +382,45 @@ rates are lower bounds: NIC offload can count fewer packets than cross the wire.
 Report this phase only as a comparison of the two topologies for one workload: the two levels side
 by side, with no delta computed by the harness. The two directories are never summarised together.
 
-## 7. Reading and reporting
+## 7. Single guest over loopback (`single-guest-loopback`)
+
+One guest on the second host carries all three roles. The placement and its CPU map are in
+[hardware-profiles.md](hardware-profiles.md#single-guest-on-one-host-single-guest-loopback).
+
+1. **Guest.** On the host, `scripts/pve-create-loopback-guest.sh` (its header has the command)
+   checks free storage and memory, then creates and starts the guest.
+2. **Pinning**, after every start of the guest:
+
+   ```bash
+   ssh root@<host> 'PVE_THREAD_LAYOUT=loopback bash -s -- apply' < scripts/pve-thread-layout.sh
+   ```
+
+   The last line must read `# result ok`.
+3. **Software** in the guest: the packages of all three guests in section 1, JDK 25, `wrk2`, a run of
+   `runtime/db/native/provision.sh`, and `linux-tools-$(uname -r)` for `perf`. Stage the arm H jar and, for
+   the diagnostic, the `quarkus-benchmark-app-tuned` jar built at release 25. Copy
+   `runtime/env/lab-pve-vm-amd64.loopback.host-facts.example.json` out of the repository, fill it in and name
+   it in `BENCH_HOST_FACTS_FILE`.
+4. **Host log** for the whole session, kept in RAM on the host:
+
+   ```bash
+   ssh root@<host> 'cat > /run/exb-layout.sh && systemd-run --unit exb-guests bash -c \
+     "timeout 12h bash /run/exb-layout.sh guests > /run/exb-guests.txt"' < scripts/pve-thread-layout.sh
+   ```
+
+5. **Diagnostic**: `scripts/run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost`.
+6. **Arm H**, light and heavy (`fixed_contract_lab_loopback_h1_v1`):
+
+   ```bash
+   BENCH_TOPOLOGY=single-guest-loopback BENCH_DB_RUNTIME=native BENCH_DB_CPUSET=4-11 \
+     taskset -c 12-19 scripts/run-entity-read-by-id.sh --profile lab-pve-vm-amd64 --claim-scope exploratory \
+     --contract fixed_contract_lab_loopback_h1_single_read_v1 --target-arm exeris-k0132-j25 \
+     --cpu-affinity 0-3 --client-cpu-affinity 12-19 --output-dir <dir>
+   ```
+
+7. **Afterwards** `scripts/attach-host-guests.sh <dir> <host log> 7811`.
+
+## 8. Reading and reporting
 
 On `exb-gen` (the script needs `python3`):
 

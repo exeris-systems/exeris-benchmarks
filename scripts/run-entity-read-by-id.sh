@@ -506,6 +506,14 @@ fi
 source "$HARDWARE_PROFILE_POLICY_LIB"
 assert_claim_scope_allowed_for_profile "$PROFILE" "$CLAIM_SCOPE" || exit 1
 assert_topology_allowed_for_profile "$PROFILE" "${BENCH_TOPOLOGY:-}" || exit 1
+if [[ "${BENCH_TOPOLOGY:-}" == "single-guest-loopback" ]]; then
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/tools/bench/lib/guest-window.sh"
+  if [[ -z "$CPU_AFFINITY" || -z "$CLIENT_CPU_AFFINITY" || -z "${BENCH_DB_CPUSET:-}" || "${BENCH_DB_RUNTIME:-}" != "native" ]]; then
+    echo "ERROR: topology single-guest-loopback needs --cpu-affinity, --client-cpu-affinity, BENCH_DB_CPUSET and BENCH_DB_RUNTIME=native, so that each role has its own CPUs" >&2
+    exit 1
+  fi
+fi
 
 if [[ "$BOOT_VERIFY_ONLY_SET" == "1" ]]; then
   if [[ -z "${BOOT_VERIFY_ONLY// }" ]]; then
@@ -1060,6 +1068,16 @@ resolve_db_launcher() {
     DB_LAUNCH_MODE="role-host"
     return 0
   fi
+  if [[ "$BENCH_DB_RUNTIME" == "native" ]]; then
+    # The packaged PostgreSQL of this host, driven by the same helpers with no SSH in between.
+    DB_LAUNCH_MODE="role-host"
+    BENCH_ROLE_DB_REPO="$REPO_ROOT"
+    if [[ "$DB_PORT" != "5432" ]] || ! command -v psql >/dev/null 2>&1; then
+      echo "ERROR: BENCH_DB_RUNTIME=native needs DB_PORT=5432 and psql" >&2
+      exit 1
+    fi
+    return 0
+  fi
   if docker compose version >/dev/null 2>&1; then
     COMPOSE_BIN="docker compose"
     DB_LAUNCH_MODE="compose"
@@ -1090,7 +1108,10 @@ compose_db() {
 
 start_db() {
   if [[ "$DB_LAUNCH_MODE" == "role-host" ]]; then
-    echo "[step 2/9] Starting benchmark DB on the database host ${BENCH_ROLE_DB_DEST} (${DB_HOST_ADDR}:${DB_PORT}, runtime ${BENCH_DB_RUNTIME})"
+    if [[ "$BENCH_ROLE_DB_REMOTE" != "1" && -n "${BENCH_DB_CPUSET:-}" ]]; then
+      sudo -n systemctl set-property --runtime "$BENCH_ROLE_DB_UNIT" "AllowedCPUs=${BENCH_DB_CPUSET}"
+    fi
+    echo "[step 2/9] Starting benchmark DB on the database host ${BENCH_ROLE_DB_DEST:-(this host)} (${DB_HOST_ADDR}:${DB_PORT}, runtime ${BENCH_DB_RUNTIME})"
     bench_roles_db_start "$DB_COMPOSE_FILE" "$DB_COMPOSE_HOSTNET_OVERRIDE" \
       "runtime/compose/entity-read-by-id-init.sql" "$DB_INIT_SQL_FILE"
     DB_MANAGED=1
@@ -2107,6 +2128,10 @@ else
     bench_roles_orchestrator_snapshot start "$$" "$ORCHESTRATOR_EXCLUDED_PID"
   fi
 
+  if [[ "${BENCH_TOPOLOGY:-}" == "single-guest-loopback" ]]; then
+    bench_guest_window_start "$OUTPUT_DIR"
+  fi
+
   if [[ "$PERF_STAT_REQUIRED" == "1" || "${BENCHMARK_CAPTURE_PERF_STAT:-0}" == "1" ]]; then
     if ! command -v perf >/dev/null 2>&1; then
       echo "ERROR: perf-stat capture requested but perf command is unavailable" >&2
@@ -2140,6 +2165,9 @@ else
     fi
   else
     LOAD_OUT=$("${LOAD_CMD[@]}" 2>&1)
+  fi
+  if [[ "${BENCH_TOPOLOGY:-}" == "single-guest-loopback" ]]; then
+    bench_guest_window_end "$OUTPUT_DIR" "$CPU_AFFINITY" "${BENCH_DB_CPUSET:-}" "$CLIENT_CPU_AFFINITY"
   fi
   if [[ "$BENCH_ROLE_MODE" == "1" ]]; then
     bench_roles_orchestrator_snapshot end "$$" "$ORCHESTRATOR_EXCLUDED_PID"

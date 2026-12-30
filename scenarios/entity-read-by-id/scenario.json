@@ -646,6 +646,106 @@
         "manifest_version": "1",
         "verification_script": "scenarios/entity-read-by-id/seed/verify-seed.sh"
       }
+    },
+    "fixed_contract_lab_loopback_h1_single_read_v1": {
+      "tier": "community",
+      "protocol_mode": "h1",
+      "benchmark_family": "runtime-wrk",
+      "transport_mode": "loopback-h1",
+      "mode": "baseline-db",
+      "endpoint": "GET /api/v1/user?id=1",
+      "threads": 4,
+      "connections": 128,
+      "warmup_seconds": 300,
+      "duration_seconds": 900,
+      "payload_profile": "single-user-by-id-v1",
+      "derived_from_contract": "fixed_contract_lab_pve_h1_single_read_v1",
+      "required_profile": "lab-pve-vm-amd64",
+      "required_topology": "single-guest-loopback",
+      "claim_scope": "exploratory",
+      "execution_class": "exploratory",
+      "comparison_policy": "forbidden",
+      "note": "All lab roles in one guest over loopback; exploratory only, never comparative. contract_id is the isolation key.",
+      "seed_manifest_refs": {
+        "manifest_ref": "scenarios/entity-read-by-id/seed/seed-manifest.json",
+        "manifest_version": "1",
+        "verification_script": "scenarios/entity-read-by-id/seed/verify-seed.sh"
+      }
+    },
+    "fixed_contract_lab_loopback_h1_v1": {
+      "tier": "community",
+      "protocol_mode": "h1",
+      "benchmark_family": "runtime-wrk",
+      "transport_mode": "loopback-h1",
+      "mode": "baseline-db",
+      "endpoint": "GET /api/v1/users",
+      "threads": 4,
+      "connections": 128,
+      "warmup_seconds": 60,
+      "duration_seconds": 120,
+      "payload_profile": "users-aggregate-10x10x10-v1",
+      "derived_from_contract": "fixed_contract_lab_pve_h1_v1",
+      "required_profile": "lab-pve-vm-amd64",
+      "required_topology": "single-guest-loopback",
+      "claim_scope": "exploratory",
+      "execution_class": "exploratory",
+      "comparison_policy": "forbidden",
+      "note": "All lab roles in one guest over loopback; exploratory only, never comparative. contract_id is the isolation key.",
+      "seed_manifest_refs": {
+        "manifest_ref": "scenarios/entity-read-by-id/seed/seed-manifest.json",
+        "manifest_version": "1",
+        "verification_script": "scenarios/entity-read-by-id/seed/verify-seed.sh"
+      }
+    },
+    "fixed_contract_lab_loopback_h1_single_read_debug": {
+      "tier": "community",
+      "protocol_mode": "h1",
+      "benchmark_family": "runtime-wrk",
+      "transport_mode": "loopback-h1",
+      "mode": "baseline-db",
+      "endpoint": "GET /api/v1/user?id=1",
+      "threads": 4,
+      "connections": 128,
+      "warmup_seconds": 5,
+      "duration_seconds": 15,
+      "payload_profile": "single-user-by-id-v1",
+      "derived_from_contract": "fixed_contract_lab_pve_h1_single_read_debug",
+      "required_profile": "lab-pve-vm-amd64",
+      "required_topology": "single-guest-loopback",
+      "claim_scope": "exploratory",
+      "execution_class": "exploratory",
+      "comparison_policy": "forbidden",
+      "note": "All lab roles in one guest over loopback; exploratory only, never comparative. contract_id is the isolation key. Short window to prove the pipeline produces its artefacts; not a measurement.",
+      "seed_manifest_refs": {
+        "manifest_ref": "scenarios/entity-read-by-id/seed/seed-manifest.json",
+        "manifest_version": "1",
+        "verification_script": "scenarios/entity-read-by-id/seed/verify-seed.sh"
+      }
+    },
+    "fixed_contract_lab_loopback_h1_debug": {
+      "tier": "community",
+      "protocol_mode": "h1",
+      "benchmark_family": "runtime-wrk",
+      "transport_mode": "loopback-h1",
+      "mode": "baseline-db",
+      "endpoint": "GET /api/v1/users",
+      "threads": 4,
+      "connections": 128,
+      "warmup_seconds": 5,
+      "duration_seconds": 15,
+      "payload_profile": "users-aggregate-10x10x10-v1",
+      "derived_from_contract": "fixed_contract_lab_pve_h1_debug",
+      "required_profile": "lab-pve-vm-amd64",
+      "required_topology": "single-guest-loopback",
+      "claim_scope": "exploratory",
+      "execution_class": "exploratory",
+      "comparison_policy": "forbidden",
+      "note": "All lab roles in one guest over loopback; exploratory only, never comparative. contract_id is the isolation key. Short window to prove the pipeline produces its artefacts; not a measurement.",
+      "seed_manifest_refs": {
+        "manifest_ref": "scenarios/entity-read-by-id/seed/seed-manifest.json",
+        "manifest_version": "1",
+        "verification_script": "scenarios/entity-read-by-id/seed/verify-seed.sh"
+      }
     }
   },
   "measurement_windows": {

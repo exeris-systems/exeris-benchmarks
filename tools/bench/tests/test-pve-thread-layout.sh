@@ -49,6 +49,32 @@ sed 's/ 2,3 2,3 ok / 0,1 0,1 ok /' "$T/after" > "$T/edited"
 bash $L check-file "$T/edited" 0 >/dev/null && fail "check-file trusted the file's own expectation"
 PVE_THREAD_LAYOUT='990|other-guest|sut|2|0-1|2,3' bash $L apply >/dev/null 2>&1 && fail "applied to a guest of another name"
 
+# One host CPU per vCPU: guest CPU 0 on host CPU 1, guest CPU 1 on host CPU 0.
+one='990|fake-sut|sut|2|=1,0|2,3'
+PVE_THREAD_LAYOUT="$one" bash $L verify >/dev/null && fail "one-to-one verify passed before apply"
+PVE_THREAD_LAYOUT="$one" bash $L apply > "$T/one" || fail "one-to-one apply"
+grep -q ' vcpu 1 1 ok CPU 0/KVM' "$T/one" && grep -q ' vcpu 0 0 ok CPU 1/KVM' "$T/one" || fail "vCPU threads are not one to one"
+PVE_THREAD_LAYOUT="$one" bash $L check-file "$T/one" 0 || fail "check-file refused the one-to-one layout"
+PVE_THREAD_LAYOUT='990|fake-sut|sut|2|=0,1|2,3' bash $L check-file "$T/one" 0 >/dev/null && fail "check-file accepted swapped CPUs"
+PVE_THREAD_LAYOUT="$one" timeout 2 bash $L cpu-time > "$T/one-samples" || true
+grep -q ^sample "$T/one-samples" || fail "no one-to-one samples"
+grep -q DIFFERS "$T/one-samples" && fail "samples report a wrong one-to-one layout"
+timeout 2 bash $L guests > "$T/guests" || true
+grep -q '^guests [0-9]* 990:fake-sut:[0-9]*$' "$T/guests" || fail "guests does not name the running guest"
+mkdir -p "$T/loop/a" "$T/loop/b"
+{ head -1 "$T/guests"; echo "guests 1000000 990:fake-sut:100,991:private-name:0"; echo "guests 11000000 990:fake-sut:1100,991:private-name:50,ct5:-:-"; } > "$T/guest-log"
+echo '{"host_window_us": [3000000, 9000000]}' > "$T/loop/a/guest-window.json"
+scripts/attach-host-guests.sh "$T/loop" "$T/guest-log" 990 >/dev/null || fail "attach-host-guests"
+python3 - "$T/loop/a/host-guests.json" <<'PY' || fail "host guests of the trial"
+import json, sys
+text = open(sys.argv[1]).read(); d = json.loads(text)
+sys.exit(not ("private-name" not in text and [g["id"] for g in d["other_running_guests"]] == ["991", "ct5"]
+              and d["other_running_guests"][0]["mean_cores"] == 0.05 and d["measured_guest"]["id"] == "990"))
+PY
+echo '{"host_window_us": [3000000, 99000000]}' > "$T/loop/b/guest-window.json"
+scripts/attach-host-guests.sh "$T/loop" "$T/guest-log" 990 >/dev/null 2>&1 && fail "accepted a trial the host log does not cover"
+for t in /proc/"$guest"/task/*; do [[ "$(<"$t/comm")" != CPU* ]] || taskset -cp 0-1 "${t##*/}" >/dev/null; done
+
 mkdir -p "$T/campaign/t"
 timeout 7 bash -s -- cpu-time < $L > "$T/samples" || true
 [[ "$(awk '$1 == "sample" { print $6 }' "$T/samples" | sort -u)" == 4 ]] || fail "samples lose vhost threads"

@@ -16,6 +16,8 @@
 # stopped and started gets new threads, so apply again. Threads QEMU starts later inherit the
 # affinity of the thread that starts them.
 #
+#   ssh root@<host> 'bash -s -- guests'   < scripts/pve-thread-layout.sh   # running guests every 10 s, until interrupted
+#
 #   scripts/pve-thread-layout.sh check-file <verify output> <earliest epoch> [role...]
 #       Runs anywhere. Fails unless the output shows the expected layout for the roles (default: all)
 #       and was taken at or after <earliest epoch>.
@@ -24,6 +26,10 @@
 set -euo pipefail
 
 # vmid | guest name | role | vCPUs | CPUs of the vCPU threads | CPUs of every other thread
+# With "=" before the vCPU list, vCPU k is pinned to the k-th CPU of the list alone; apply then moves
+# the vCPU threads too. The single guest of topology single-guest-loopback (guest CPUs 0-3 target,
+# 4-11 database, 12-19 load driver) is selected with PVE_THREAD_LAYOUT=loopback.
+[[ "${PVE_THREAD_LAYOUT:-}" != loopback ]] || PVE_THREAD_LAYOUT="${PVE_LOOPBACK_VMID:-7811}|exb-loop-sw78235|all|20|=2,3,18,19,8-11,24-27,12-15,28-31|4-6,20-22"
 LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut-sw78235|sut|4|2,3,18,19|4,20
 7802|exb-db-sw78235|db|8|8-11,24-27|5,21
 7803|exb-loadgen-sw78235|loadgen|8|12-15,28-31|6,22}"
@@ -42,6 +48,18 @@ expand() {
     for (( i = ${part%-*}; i <= ${part#*-}; i++ )); do out+="${out:+,}$i"; done
   done
   printf '%s\n' "$out"
+}
+
+# want_cpus <kind> <thread name> <vcpu set> <helper set>: sets WANT, the CPUs the thread belongs on.
+want_cpus() {
+  local -a list
+  WANT="$4"
+  [[ "$1" == vcpu ]] || return 0
+  WANT="$3"
+  if [[ "$3" == "="* ]]; then
+    IFS=',' read -r -a list <<<"$(expand "${3#=}")"
+    WANT="${2#CPU }"; WANT="${list[${WANT%/KVM}]:-none}"
+  fi
 }
 
 # PID of the guest, after checking that the process is that guest.
@@ -101,8 +119,8 @@ verify() {
     find_vhost_kthreads "$pid"
     for dir in /proc/"$pid"/task/* "${VHOST_KTHREADS[@]}"; do
       read_task "$dir" || continue
-      want="$helper_set"; [[ "$KIND" == vcpu ]] && want="$vcpu_set"
-      want="$(expand "$want")"; AFFINITY="$(expand "$AFFINITY")"; state=ok
+      want_cpus "$KIND" "$COMM" "$vcpu_set" "$helper_set"
+      want="$(expand "$WANT")"; AFFINITY="$(expand "$AFFINITY")"; state=ok
       [[ "$AFFINITY" == "$want" ]] || { state=DIFFERS; bad=1; }
       echo "$vmid $role $pid ${dir##*/} $KIND $AFFINITY $want $state $COMM"
     done
@@ -124,8 +142,11 @@ apply() {
     find_vhost_kthreads "$pid"
     for dir in /proc/"$pid"/task/* "${VHOST_KTHREADS[@]}"; do
       read_task "$dir" || continue
-      if [[ "$KIND" == vcpu || "$(expand "$AFFINITY")" == "$(expand "$helper_set")" ]]; then continue; fi
-      taskset -cp "$helper_set" "${dir##*/}" >/dev/null || [[ ! -d "$dir" ]]
+      [[ "$KIND" != vcpu || "$vcpu_set" == "="* ]] || continue
+      want_cpus "$KIND" "$COMM" "$vcpu_set" "$helper_set"
+      [[ "$WANT" != none ]] || die "${COMM} of ${name} has no CPU in the layout"
+      if [[ "$(expand "$AFFINITY")" == "$(expand "$WANT")" ]]; then continue; fi
+      taskset -cp "$WANT" "${dir##*/}" >/dev/null || [[ ! -d "$dir" ]]
     done
   done <<<"$LAYOUT"
   verify
@@ -170,7 +191,7 @@ cpu_time() {
         read -r -a fields <<<"${line##*) }"
         ticks[$KIND]=$(( ticks[$KIND] + fields[11] + fields[12] ))
         if [[ "$KIND" == vhost ]]; then ticks[n]=$(( ticks[n] + 1 )); fi
-        want="$helper_set"; [[ "$KIND" == vcpu ]] && want="$vcpu_set"
+        want_cpus "$KIND" "$COMM" "$vcpu_set" "$helper_set"; want="$WANT"
         [[ "$AFFINITY" == "$want" ]] || same_cpus "$AFFINITY" "$want" || state=DIFFERS
       done
       echo "sample $now $vmid $role ${ticks[vhost]} ${ticks[n]} ${ticks[other]} ${ticks[vcpu]} $state"
@@ -178,6 +199,33 @@ cpu_time() {
     sleep 1
   done
 }
+# Every running guest of the host, so a trial can name what ran beside it:
+# guests <epoch us> <vmid>:<name>:<CPU ticks used so far>,...   (a container is ct<id>:-:-)
+# attach-host-guests.sh reads it.
+guests() {
+  local f vmid list pid stat
+  taskset -cp "$SAMPLER_CPUS" $$ >/dev/null
+  f=/sys/devices/system/cpu
+  echo "# host-guests v1 host=$(uname -n) kernel=$(uname -r) clk_tck=$(getconf CLK_TCK)" \
+    "driver=$(sort -u "$f"/cpu*/cpufreq/scaling_driver 2>/dev/null | paste -sd,)" \
+    "governor=$(sort -u "$f"/cpu*/cpufreq/scaling_governor 2>/dev/null | paste -sd,)" \
+    "epp=$(sort -u "$f"/cpu*/cpufreq/energy_performance_preference 2>/dev/null | paste -sd,)" \
+    "boost=$(cat "$f/cpufreq/boost" 2>/dev/null) max_khz=$(sort -un "$f"/cpu*/cpufreq/scaling_max_freq 2>/dev/null | paste -sd,)"
+  while :; do
+    list=""
+    for f in "$RUN_DIR"/*.pid; do
+      vmid="${f##*/}"; vmid="${vmid%.pid}"
+      pid="$(<"$f")"
+      [[ "$vmid" =~ ^[0-9]+$ ]] && stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || continue
+      read -r -a stat <<<"${stat##*) }"
+      list+=",${vmid}:$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | awk 'p { sub(/,.*/, ""); print; exit } $0 == "-name" { p = 1 }'):$((stat[11] + stat[12]))"
+    done
+    for f in /sys/fs/cgroup/lxc/[0-9]*/; do [[ ! -d "$f" ]] || list+=",ct$(basename "$f"):-:-"; done
+    echo "guests ${EPOCHREALTIME//[!0-9]/} ${list#,}"
+    sleep 10
+  done
+}
+
 declare -A kthreads_of_pid=() SAME=()
 # Remembered, so the loop forks only for a pair it has not seen.
 same_cpus() {
@@ -197,9 +245,11 @@ check_file() {
   fi
   while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
     [[ $# -eq 0 || " $* " == *" $role "* ]] || continue
-    rows="$(tr -d '\r' < "$file" | awk -v id="$vmid" -v n="$vcpus" -v v="$(expand "$vcpu_set")" -v h="$(expand "$helper_set")" '
+    rows="$(tr -d '\r' < "$file" | awk -v id="$vmid" -v n="$vcpus" -v one="$([[ "$vcpu_set" == "="* ]] && echo 1)" -v v="$(expand "${vcpu_set#=}")" -v h="$(expand "$helper_set")" '
+      BEGIN { split(v, cpu, ",") }
       $1 != id { next }
       { count[$5]++; want = ($5 == "vcpu") ? v : h
+        if ($5 == "vcpu" && one) { k = $10; sub(/\/KVM$/, "", k); want = cpu[k + 1] }
         if ($6 != want) printf "%s %s thread %s (%s) is on CPUs %s, expected %s\n", id, $2, $4, $5, $6, want }
       END {
         if (count["vcpu"] != n) printf "%s: %d vCPU threads listed, expected %d\n", id, count["vcpu"], n
@@ -217,8 +267,9 @@ main() {
     apply)      apply ;;
     ps)         show_ps ;;
     cpu-time)   cpu_time ;;
+    guests)     guests ;;
     check-file) [[ $# -ge 3 && "$3" =~ ^[0-9]+$ ]] || die "check-file needs <file> <earliest epoch>"; shift; check_file "$@" ;;
-    *)          die "unknown command '$1' (verify, ps, apply, cpu-time, check-file)" ;;
+    *)          die "unknown command '$1' (verify, ps, apply, cpu-time, guests, check-file)" ;;
   esac
 }
 main "$@"

@@ -1,0 +1,68 @@
+{
+  "recorded_at": "2026-12-29",
+  "recorded_by": "operator",
+  "hypervisor_host": {
+    "node": "pve2",
+    "product": "<pveversion on pve2>",
+    "kernel": "<uname -r on pve2>",
+    "cpu_model": "AMD Ryzen 9 5950X",
+    "cores": 16,
+    "threads": 32,
+    "smt_sibling_rule": "the SMT sibling of core n is CPU n+16",
+    "l3_groups": [
+      "cores 0-7",
+      "cores 8-15"
+    ],
+    "memory_gb": 64,
+    "cpufreq_driver": "amd-pstate-epp",
+    "cpu_governor": "performance",
+    "boost": true,
+    "shared_laboratory_equipment": true
+  },
+  "guest_settings": {
+    "cpu_type": "host",
+    "ballooning": false,
+    "disk": "virtio-scsi with an I/O thread, LVM-thin on the host's local disk",
+    "nic": "virtio, 4 queues, one Linux bridge",
+    "pinning_scope": "per vCPU: guest CPU k on one host CPU (guest_cpu_to_host_cpu)"
+  },
+  "guests": [
+    {
+      "role": "all",
+      "name": "exb-loop-sw78235",
+      "vmid": 7811,
+      "vcpus": 20,
+      "memory_gb": 16,
+      "disk_gb": 32,
+      "guest_cpu_to_host_cpu": {
+        "0": 2,
+        "1": 3,
+        "2": 18,
+        "3": 19,
+        "4": 8,
+        "5": 9,
+        "6": 10,
+        "7": 11,
+        "8": 24,
+        "9": 25,
+        "10": 26,
+        "11": 27,
+        "12": 12,
+        "13": 13,
+        "14": 14,
+        "15": 15,
+        "16": 28,
+        "17": 29,
+        "18": 30,
+        "19": 31
+      },
+      "role_guest_cpus": {
+        "sut": "0-3",
+        "db": "4-11",
+        "loadgen": "12-19"
+      },
+      "helper_host_cpus": "4-6,20-22"
+    }
+  ],
+  "other_running_guests": []
+}

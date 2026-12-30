@@ -11,7 +11,8 @@
 # results/diagnostic/, which no comparative tool reads.
 #
 # Each trial restarts PostgreSQL and the server, then drives the light contract's request with wrk2:
-#   warm-up | segment and CPU window | system-call window
+#   warm-up (its own wrk2 process) | 12 s settling | segment and CPU window | system-call window
+# Errors of the warm-up, on a cold server, are recorded; one error after it fails the trial.
 # Tracing is on only in the last one, so it does not enter the CPU figures. The order of servers is
 # reversed on every second round.
 #
@@ -111,10 +112,14 @@ trial() {  # <server> <number>
       workload_contract: $contract, guest_cpus: {sut: $sut, db: $db, loadgen: $driver},
       body_sha256: $body, jar_sha256: $jar, command_line: $cmdline}' > "$dir/trial.json"
 
-  taskset -c "$DRIVER" wrk2 -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" \
-    -d "$((WARMUP + WINDOW + SYSCALL_WINDOW + 10))s" "$url" > "$dir/wrk2.log" 2>&1 &
+  drive() { taskset -c "$DRIVER" wrk2 -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
+  drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "wrk2 failed, see $dir/wrk2-warmup.log"
+  jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
+    "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
+  # wrk2 calibrates for its first 10 s.
+  drive "$((12 + WINDOW + SYSCALL_WINDOW + 5))" > "$dir/wrk2.log" 2>&1 &
   DRIVER_PID=$!
-  sleep "$WARMUP"
+  sleep 12
   snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
   sudo -n perf stat -x, -o "$dir/perf.csv" -e "$EVENTS" -p "$PID" -- sleep "$SYSCALL_WINDOW"
   sudo -n chown "$(id -u)" "$dir/perf.csv"

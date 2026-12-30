@@ -22,7 +22,7 @@ In a simulation on a development host one `heavy-debug` trial of arm C returned 
 prints errors per arm and kind for every trial.
 
 The campaign's `execution_class` is **exploratory**. A leg step may be `comparison_eligible` when
-every gate passes (section 7); that licenses within-profile leg deltas inside one campaign, and
+every gate passes (section 8); that licenses within-profile leg deltas inside one campaign, and
 nothing else: no published claim, no baseline, no cross-runtime statement and no `CLAIMS.md` entry
 ([hardware-profiles.md](hardware-profiles.md#lab-pve-vm-amd64)). Do not place a figure of this
 profile in a table with `perf-box-amd64`, `dev-isolated` or constrained-track results. Guest pinning

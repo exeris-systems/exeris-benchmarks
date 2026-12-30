@@ -19,7 +19,7 @@
   "additionalProperties": false,
   "allOf": [
     {
-      "description": "lab-pve-vm-amd64 is a KVM-guest profile: the capture must state the topology, the guest-side virtualization facts, and the operator-supplied hypervisor-host facts. No other profile may carry the single-host-vm-bridge or three-host-lan-1g topology.",
+      "description": "lab-pve-vm-amd64 is a KVM-guest profile: the capture must state the topology, the guest-side virtualization facts, and the operator-supplied hypervisor-host facts. No other profile may carry one of its topologies.",
       "if": {
         "required": ["hardware_profile"],
         "properties": { "hardware_profile": { "const": "lab-pve-vm-amd64" } }
@@ -27,7 +27,7 @@
       "then": {
         "required": ["topology", "virtualization", "hypervisor_host_facts"],
         "properties": {
-          "topology": { "enum": ["single-host-vm-bridge", "three-host-lan-1g"] },
+          "topology": { "enum": ["single-host-vm-bridge", "three-host-lan-1g", "single-guest-loopback"] },
           "virtualization": {
             "properties": { "hypervisor_vendor": { "const": "kvm" } }
           }
@@ -58,8 +58,8 @@
     },
     "topology": {
       "type": "string",
-      "enum": ["single-box-loopback", "single-host-vm-bridge", "three-host-lan-1g"],
-      "description": "Placement and link of the three roles (system under test, database, load generator), from docs/hardware-profiles.md -> Topology ids. Ids follow <host-scope>-<link>. single-box-loopback: all roles in one OS instance over loopback. single-host-vm-bridge: one guest per role on one hypervisor host, virtual NICs on one software bridge. three-host-lan-1g: one guest per role on three physical hosts joined by 1 Gbit/s Ethernet. Results of different topologies are not comparable."
+      "enum": ["single-box-loopback", "single-host-vm-bridge", "three-host-lan-1g", "single-guest-loopback"],
+      "description": "Placement and link of the three roles (system under test, database, load generator), from docs/hardware-profiles.md -> Topology ids. Ids follow <host-scope>-<link>. single-box-loopback: all roles in one OS instance over loopback. single-host-vm-bridge: one guest per role on one hypervisor host, virtual NICs on one software bridge. three-host-lan-1g: one guest per role on three physical hosts joined by 1 Gbit/s Ethernet. single-guest-loopback: all roles in one KVM guest over loopback, each guest CPU pinned to one host CPU. Results of different topologies are not comparable."
     },
     "host_role": {
       "type": "string",

@@ -291,6 +291,42 @@ part of this profile: the guests are reached through the SSH aliases, and a run 
 the addresses it actually used. The role hosts of a run are named in one roles
 file (`runtime/env/role-hosts.example.env`, passed with `--roles-file`).
 
+### Single guest on one host (`single-guest-loopback`)
+
+A second placement of the same profile, on another hypervisor host with the same CPU model:
+all three roles in one guest, over loopback. Set beside the three-guest placement it shows what
+the virtual NICs and the bridge cost. It is a different topology, so its figures share no table
+with the others as if they were one series.
+
+| Field | Value |
+|---|---|
+| Host | `pve2`, AMD Ryzen 9 5950X; kernel, frequency driver, governor, EPP and boost are recorded per trial |
+| Guest | `exb-loop-sw78235`, VM id 7811, 20 vCPU, CPU type `host`, 16 GB RAM, ballooning off, 32 GB disk |
+| Created by | `scripts/pve-create-loopback-guest.sh` |
+| CPU pinning | Each vCPU thread on one host CPU (map below), set by `PVE_THREAD_LAYOUT=loopback scripts/pve-thread-layout.sh apply`; lost when the guest is stopped |
+| Helper threads | vhost, I/O and main-loop threads on host CPUs 4–6,20–22 |
+| Database | Packaged PostgreSQL 16 in the guest (`BENCH_DB_RUNTIME=native`), held to its CPUs with systemd `AllowedCPUs` |
+
+| Role | Guest CPUs | Host CPUs, in the same order |
+|---|---|---|
+| System under test | 0,1,2,3 | 2,3,18,19 |
+| Database | 4,5,6,7,8,9,10,11 | 8,9,10,11,24,25,26,27 |
+| Load driver, runner, samplers | 12,13,14,15,16,17,18,19 | 12,13,14,15,28,29,30,31 |
+
+These are the host CPU numbers the three guests use, so each role has the same physical
+cores, SMT siblings and L3 group in both placements. The guest sees 20 flat cores: guest CPUs 0
+and 2 are SMT siblings on the host, and neither the guest scheduler nor the JVM knows it. This is
+CPU placement and not core isolation: the host may run other work on the same CPUs, which shows up
+as steal.
+
+A trial records `guest-window.json`: busy, user, system, softirq and steal time per role CPU set over
+the measurement window, with the `guest_steal` verdict (limit 0.5 %). Softirq work of loopback
+traffic runs on the CPU that sends. Which guests ran on the host comes from a log taken on the host
+(`pve-thread-layout.sh guests`), attached afterwards with `scripts/attach-host-guests.sh`.
+
+`scripts/guest-cpu-parity.sh` measures CPU-only throughput on guest CPUs 0–3. Run on both hosts, it
+shows how far the two machines differ before any network or database is involved.
+
 ### What may be compared
 
 | Path | Under this profile |
@@ -298,6 +334,8 @@ file (`runtime/env/role-hosts.example.env`, passed with `--roles-file`).
 | Kernel-version axis campaign, leg step | `claim-status.json` is `comparison_eligible` when every gate in the step's `stage7-gate-report.csv` passes, `guest_steal`, `role_commits_equal` and `clocks_close` among them, each judged against a limit no looser than its default, and both trials ran one benchmark commit. It licenses within-profile leg deltas inside that campaign only: never a published claim, a baseline or a cross-runtime statement |
 | Debug-contract and single-arm steps | Descriptive levels; never `comparison_eligible` |
 | `run-comparative.sh`, the triad scripts, `run-iso-budget-sweep-ab-ba.sh`, `run-entity-read-by-id-campaign.sh --mode pairwise-runtime`, the memory/CPU matrix, TLS-tax and connection-pool sweeps, the `run-*-n3.sh` pairs, the promotion triad and the saga campaign | Refused before any target starts, for every pair |
+| `run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost` | Allowed. It observes two runtimes one after the other and describes how each uses TCP and system calls. Diagnostic only: `claim-status.json` is always `non_eligible`, there is no `result.json`, and the output stays in `results/diagnostic/`, out of comparative tables and `CLAIMS.md` |
+| Any run under `single-guest-loopback` | Descriptive levels; never `comparison_eligible` |
 | `--claim-scope comparison-eligible` on a single-target run; baseline seeding | Refused |
 
 ### Idle baseline (2026-12-29, no other guest running on the host)
@@ -321,7 +359,7 @@ are not a result of any scenario and are not a bound for one.
 `scripts/capture-env.sh --profile lab-pve-vm-amd64` is run once on every role guest and
 refuses to produce a capture unless all of the following are present:
 
-- `--topology single-host-vm-bridge` or `three-host-lan-1g` (or `BENCH_TOPOLOGY`);
+- `--topology` with a topology id of this profile (or `BENCH_TOPOLOGY`);
 - a detected KVM hypervisor — the capture must be taken on the guest itself;
 - `--host-facts <file>` (or `BENCH_HOST_FACTS_FILE`): an operator-supplied JSON file
   with the facts a guest cannot read — pinned host-CPU sets, host kernel, governor,
@@ -406,7 +444,7 @@ generator — run and what links them. It is a separate axis from the hardware p
 results of different topologies are not comparable, whatever the hardware.
 
 Ids follow `<host-scope>-<link>`. The host scope says how many machines carry the roles
-and whether they are guests (`single-box`: one OS instance; `single-host-vm`: one guest
+and whether they are guests (`single-box`: one OS instance; `single-guest`: one KVM guest; `single-host-vm`: one guest
 per role on one hypervisor host; `three-host`: one physical machine per role). The
 link says what the request and the query cross (`loopback`, `bridge`, `lan-1g`).
 
@@ -415,6 +453,7 @@ link says what the request and the query cross (`loopback`, `bridge`, `lan-1g`).
 | `single-box-loopback` | All in one OS instance | Loopback | every profile except `lab-pve-vm-amd64` |
 | `single-host-vm-bridge` | One KVM guest per role, one hypervisor host | virtio NICs on one software bridge | `lab-pve-vm-amd64` only |
 | `three-host-lan-1g` | One guest per role on three physical hosts | 1 Gbit/s Ethernet, on the bridge the guests use | `lab-pve-vm-amd64` only |
+| `single-guest-loopback` | All in one KVM guest, each guest CPU pinned to one host CPU | Loopback | `lab-pve-vm-amd64` only |
 
 Where the id is recorded:
 

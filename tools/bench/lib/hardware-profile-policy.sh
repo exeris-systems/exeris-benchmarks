@@ -24,6 +24,10 @@
 #   assert_cross_runtime_comparison_allowed_for_profile <profile>
 #       Returns 0 when pairs of runtimes may be compared under the profile.
 #       Otherwise prints the refusal and its reason on stderr and returns 1.
+#   assert_cross_runtime_diagnostic_allowed_for_profile <profile> <mode>
+#       Two runtimes may be observed under such a profile only by a script that names
+#       a registered diagnostic mode. The output is no comparison: no result.json,
+#       claim-status non_eligible, stored under results/diagnostic/.
 #   assert_claim_scope_allowed_for_profile <profile> <claim_scope>
 #       Returns 0 when the scope is allowed. Otherwise prints the refusal and its
 #       reason on stderr and returns 1. Accepts both CLI spelling
@@ -56,9 +60,12 @@ _HARDWARE_PROFILE_POLICY_SH_LOADED=1
 #                          NICs on one software bridge
 #   three-host-lan-1g      one guest per role on three physical hosts, joined by
 #                          1 Gbit/s Ethernet on the bridge the guests use
+#   single-guest-loopback  all roles in one KVM guest, loopback between them, each
+#                          guest CPU pinned to one host CPU
 readonly HARDWARE_TOPOLOGY_SINGLE_BOX_LOOPBACK="single-box-loopback"
 readonly HARDWARE_TOPOLOGY_SINGLE_HOST_VM_BRIDGE="single-host-vm-bridge"
 readonly HARDWARE_TOPOLOGY_THREE_HOST_LAN_1G="three-host-lan-1g"
+readonly HARDWARE_TOPOLOGY_SINGLE_GUEST_LOOPBACK="single-guest-loopback"
 
 readonly HARDWARE_PROFILE_LAB_PVE_VM_AMD64="lab-pve-vm-amd64"
 
@@ -66,7 +73,8 @@ hardware_topology_ids() {
   printf '%s\n' \
     "$HARDWARE_TOPOLOGY_SINGLE_BOX_LOOPBACK" \
     "$HARDWARE_TOPOLOGY_SINGLE_HOST_VM_BRIDGE" \
-    "$HARDWARE_TOPOLOGY_THREE_HOST_LAN_1G"
+    "$HARDWARE_TOPOLOGY_THREE_HOST_LAN_1G" \
+    "$HARDWARE_TOPOLOGY_SINGLE_GUEST_LOOPBACK"
 }
 
 hardware_profile_claim_scope_ceiling() {
@@ -82,7 +90,7 @@ _hardware_profile_claim_scope_ceiling_reason() {
   local profile="${1:-}"
   case "$profile" in
     "$HARDWARE_PROFILE_LAB_PVE_VM_AMD64")
-      printf '%s\n' "KVM guests on a shared laboratory hypervisor host: every request and query crosses a virtual NIC, pinning is per guest with no SMT topology visible inside the guest, and hypervisor settings are recorded but not controlled"
+      printf '%s\n' "KVM guests on a shared laboratory hypervisor host: other guests may run on the host, the guest sees no SMT topology, and hypervisor settings are recorded but not controlled"
       ;;
     *) ;;
   esac
@@ -119,11 +127,22 @@ assert_cross_runtime_comparison_allowed_for_profile() {
   return 1
 }
 
+assert_cross_runtime_diagnostic_allowed_for_profile() {
+  local profile="${1:-}" mode="${2:-}"
+  case "$mode" in
+    transport-cost) return 0 ;;
+  esac
+  assert_cross_runtime_comparison_allowed_for_profile "$profile" || true
+  echo "ERROR: '${mode}' is not a registered diagnostic mode (registered: transport-cost)." >&2
+  return 1
+}
+
 hardware_profile_allowed_topologies() {
   local profile="${1:-}"
   case "$profile" in
     "$HARDWARE_PROFILE_LAB_PVE_VM_AMD64")
-      printf '%s\n' "$HARDWARE_TOPOLOGY_SINGLE_HOST_VM_BRIDGE" "$HARDWARE_TOPOLOGY_THREE_HOST_LAN_1G"
+      printf '%s\n' "$HARDWARE_TOPOLOGY_SINGLE_HOST_VM_BRIDGE" "$HARDWARE_TOPOLOGY_THREE_HOST_LAN_1G" \
+        "$HARDWARE_TOPOLOGY_SINGLE_GUEST_LOOPBACK"
       ;;
     *)
       printf '%s\n' "$HARDWARE_TOPOLOGY_SINGLE_BOX_LOOPBACK"

@@ -4,7 +4,7 @@ Manifest-driven shell runners for the primary TLS JMH matrix.
 
 ## Components
 
-- `tools/matrix/manifests/primary-tls-matrix.json`: benchmark definitions (B3, B4, B5, B6, B6b, B7), phases (`baseline`, `profile`, `gc`), JVM args, cert requirements, and metadata fields (`tier`, `family`, `implementation_variant`)
+- `tools/matrix/manifests/primary-tls-matrix.json`: benchmark definitions (B3, B4, B5, B6, B6b), phases (`baseline`, `profile`, `gc`), JVM args, cert requirements, and metadata fields (`tier`, `family`, `implementation_variant`)
 - `tools/bench/run-jmh-case.sh`: executes one benchmark case from manifest
 - `scripts/run-primary-tls-matrix.sh`: thin orchestrator that iterates benchmarks and phases
 - `tools/bench/normalize-result.sh`: converts run artifacts to normalized result JSON for compare/publish flows
@@ -44,7 +44,7 @@ Supported env vars:
 - `FAIL_FAST=0|1`
 - `AUTO_BUILD_JMH=0|1`: rebuild `micro/jmh/target/benchmarks.jar` when missing/stale (default `1`)
 - `MANIFEST_FILE=<path>`: custom matrix manifest path
-- `BENCH_FILTER=<regex>`: filters benchmark IDs (e.g. `B6|B6b|B7`)
+- `BENCH_FILTER=<regex>`: filters benchmark IDs (e.g. `B6|B6b`)
 - `PHASE_FILTER=<regex>`: filters phases (e.g. `baseline|profile`)
 
 ## Artifacts and Status
@@ -80,8 +80,19 @@ Current status enums in `.status.json`:
 ## Validation
 
 ```bash
-for t in tools/bench/tests/*.sh; do echo "==> $t"; bash "$t" || exit 1; done
+passed=0; skipped=0; failed=0
+for t in tools/bench/tests/*.sh; do
+  echo "==> $t"; bash "$t"
+  case $? in 0) passed=$((passed+1)) ;; 77) skipped=$((skipped+1)) ;; *) failed=$((failed+1)); echo "FAILED: $t" ;; esac
+done
+echo "passed=$passed skipped=$skipped failed=$failed"
 ```
+
+Exit code 77 means the test did not run and prints why; it is not a pass. `run-smoke-test.sh` skips without
+`java`, `openssl`, `micro/jmh/target/benchmarks.jar` or the Community jar in `~/.m2`.
+
+Provider class names for the Community arms are in `env/community-sysprops.env`, read by `run-jmh-case.sh`
+and `.github/workflows/microbench.yml`. The Enterprise counterpart is not in this repository.
 
 Recommended post-run checks:
 

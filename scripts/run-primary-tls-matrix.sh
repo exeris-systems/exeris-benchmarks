@@ -172,12 +172,13 @@ build_classpath_for_benchmark() {
 # Create output root
 OUTROOT="$(generate_output_root "$REPO_ROOT/results/raw/tls-matrix")"
 mkdir -p "$OUTROOT"
+echo "Output root: $OUTROOT"
 STATUS_CSV="$OUTROOT/status.csv"
 
 # Initialize status CSV
 init_status_csv "$STATUS_CSV"
 
-# Ensure certs (used by B5, B6, B7)
+# Ensure certs (used by B5, B6, B6b)
 ensure_smoke_cert_key "/tmp/exeris-bench-certs/smoke-cert.pem" "/tmp/exeris-bench-certs/smoke-key.pem" || exit 1
 assert_cert_key_type_and_size "/tmp/exeris-bench-certs/smoke-key.pem" "rsa" 2048 || exit 1
 

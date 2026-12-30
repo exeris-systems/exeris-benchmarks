@@ -7,12 +7,14 @@ on:
       - 'micro/jmh/**'
       - 'scripts/run-jmh.sh'
       - 'tools/ci/provider-classpath-community/**'
+      - 'env/community-sysprops.env'
       - '.github/workflows/microbench.yml'
   pull_request:
     paths:
       - 'micro/jmh/**'
       - 'scripts/run-jmh.sh'
       - 'tools/ci/provider-classpath-community/**'
+      - 'env/community-sysprops.env'
       - '.github/workflows/microbench.yml'
   workflow_dispatch:
     inputs:
@@ -84,6 +86,9 @@ jobs:
           FORKS="${{ github.event.inputs.forks || '1' }}"
           mkdir -p results/raw
 
+          # Community provider class names, shared with tools/bench/run-jmh-case.sh
+          source env/community-sysprops.env
+
           CP="micro/jmh/target/benchmarks.jar:$(cat $RUNNER_TEMP/community-cp.txt)"
 
           java \
@@ -91,8 +96,8 @@ jobs:
             --add-opens=java.base/sun.nio.ch=ALL-UNNAMED \
             --add-opens=java.base/java.io=ALL-UNNAMED \
             -XX:+UseG1GC -XX:+AlwaysPreTouch -Xms256m -Xmx256m \
-            -Dexeris.tls.community.cryptoProviderClass=eu.exeris.kernel.community.crypto.CommunityKernelCryptoProvider \
-            -Dexeris.tls.community.memoryProviderClass=eu.exeris.kernel.community.memory.CommunityMemoryProvider \
+            -Dexeris.tls.community.cryptoProviderClass=${EXERIS_COMMUNITY_CRYPTO_PROVIDER_CLASS:?} \
+            -Dexeris.tls.community.memoryProviderClass=${EXERIS_COMMUNITY_MEMORY_PROVIDER_CLASS:?} \
             -Dexeris.tls.community.certPem=$RUNNER_TEMP/certs/smoke-cert.pem \
             -Dexeris.tls.community.keyPem=$RUNNER_TEMP/certs/smoke-key.pem \
             -cp "$CP" \

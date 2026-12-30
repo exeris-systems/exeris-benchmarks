@@ -27,6 +27,8 @@
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
 #          --reconnect 1  with --samples N: N windows of --window and --syscall-window seconds, each under a
 #                        wrk2 process of its own, so with new connections to the same Exeris process
+#          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
+#                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
 #          --jfr 1       with --samples: JIT compilations and deoptimisations from the start (jit.jfr)
 #          --futex-above X --tries N  with --samples: go on only with a process whose first sample shows more
 #                        than X futex calls per request; otherwise start another, at most N
@@ -48,14 +50,14 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 FUTEX_ABOVE="" TRIES=1
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
-    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;;
+    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --profile) CPU_PROFILE="$2" ;;
     --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
@@ -105,6 +107,11 @@ for s in "${SERVER_LIST[@]}"; do
   [[ -z "$PIN" || "$s" == exeris-* ]] || die "--pin-threads is for Exeris"
 done
 (( SAMPLES > 0 )) || [[ "$RECONNECT$JFR$FUTEX_ABOVE" == 00 ]] || die "--reconnect, --jfr and --futex-above need --samples"
+if [[ "$CPU_PROFILE" != 0 ]]; then
+  [[ "$CPU_PROFILE" =~ ^[0-9]+$ && "$SAMPLES" == 0 ]] || die "--profile takes whole seconds and excludes --samples"
+  [[ -x "${ASYNC_PROFILER:-}/bin/asprof" ]] || die "--profile needs ASYNC_PROFILER, the directory of async-profiler"
+  (( $(cat /proc/sys/kernel/perf_event_paranoid) <= 2 )) || die "--profile needs kernel.perf_event_paranoid of 2 or less"
+fi
 [[ -z "$PIN" || -r "$PIN" ]] || die "cannot read $PIN"
 
 EVENTS="$(bench_syscall_events)"
@@ -217,7 +224,7 @@ trial() {  # <server> <number>
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"
   # wrk2 calibrates for its first 10 s.
-  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5)) request_bytes i at one
+  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0))) request_bytes i at one
   # wrk2 sends the request line, the Host header with the port, and nothing else.
   request_bytes="$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)"
   if (( RECONNECT )); then
@@ -270,6 +277,9 @@ trial() {  # <server> <number>
   watch_threads "$dir" & WATCH_PID=$!
   snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
   kill "$WATCH_PID" 2>/dev/null || true; wait "$WATCH_PID" 2>/dev/null || true; WATCH_PID=""
+  # A sample every ms of CPU time spent outside the kernel; the thread's name is the first frame.
+  [[ "$CPU_PROFILE" == 0 ]] || "$ASYNC_PROFILER/bin/asprof" -e cpu-clock --all-user -i 1ms -t -d "$CPU_PROFILE" -o collapsed \
+    -f "$(realpath "$dir")/user.collapsed" "$PID" > "$dir/asprof.log" 2>&1 || die "no CPU profile, see $dir/asprof.log"
   bench_count_syscalls "$PID" "$dir" "$SYSCALL_WINDOW" "$EVENTS"
   wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
   DRIVER_PID=""

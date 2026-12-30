@@ -70,4 +70,18 @@ users="$(grep -rl assert_cross_runtime_diagnostic_allowed_for_profile scripts | 
 grep -n "result\.json" $S | grep -v '^[0-9]*:#' && fail "the diagnostic writes a result.json"
 [[ -f README.md ]] || fail "not in the repository root"
 grep -qs "results/diagnostic\|transport-cost" CLAIMS.md results/CLAIMS.md docs/CLAIMS.md && fail "CLAIMS.md cites a diagnostic"
+# CPU profile: 1000 requests/s for 2 s, so 2 samples are 1 us per request
+P="$(mktemp -d)"
+profile() {
+  mkdir "$P/$1-$2"
+  printf '%s\n' "[w-1 tid=7];A.run;A.x $3" "[w-2 tid=8];A.run;A.y_[j] $4" > "$P/$1-$2/user.collapsed"
+  jq -n --argjson t "$1" --arg s "$2" '{trial: $t, server: $s, requests: 3000, window_seconds: 3,
+    cpu_us_per_request: {user: 5}, syscalls_per_request: {by_name: {futex: 1}}}' > "$P/$1-$2/diagnostic.json"
+}
+profile 1 a 4 10; profile 2 b 8 10; profile 3 b 10 8; profile 4 a 4 10
+out="$(python3 tools/bench/lib/cpu-profile.py "$P" a b 2)"
+for want in '+2.00 7.00 7.00 9.00 9.00 apart w' '+2.50 2.00 2.00 4.00 5.00 apart A.x' '-0.50 5.00 5.00 5.00 4.00 A.y'; do
+  tr -s ' ' <<<"$out" | grep -qF -- "$want" || { echo "FAIL: CPU profile lacks: $want" >&2; echo "$out" >&2; exit 1; }
+done
+rm -rf "$P"
 echo "PASS: transport-cost diagnostic"

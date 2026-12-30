@@ -88,7 +88,7 @@ derivations and evidence live in the linked reports.
 - **copy (floor):** `Exeris Community serves a Postgres-backed single-row read inside a 128 MiB memory limit: 3 of 3 runs clean, 0 errors, peak cgroup memory 113.5–121.5 MiB`
 - **copy (CPU/req):** `Exeris Community's CPU per single-row read does not move with its memory budget: ~54.5 µs per request (54.4–55.4 µs) from 128 MiB to 2 GiB, a 16× range`
 - **copy (TLS tax):** `Enabling TLS raises Exeris Community's CPU per request by 12.7% (54.0 → 60.9 µs) and Quarkus's on netty-tcnative/BoringSSL by 5.8% (69.1 → 73.1 µs): Exeris pays the larger TLS tax, from the lower base`
-- **fence:** `perf-box-amd64`, cgroup memory budgets, 4 vCPU, closed-loop wrk; per-arm facts, every cross-arm delta directional; the floor needs the lean configuration (16 MiB heap, admission ratio 32) and is quoted as the cgroup figure; Exeris's absolute TLS figures travel with the TLS-tax row.
+- **fence:** `perf-box-amd64`, cgroup memory budgets, 4 vCPU, closed-loop wrk; per-arm facts, every cross-arm delta directional; the floor needs the lean configuration (16 MiB heap, admission ratio 32) and is quoted as the cgroup figure; Exeris's absolute TLS figures travel with the TLS-tax row, whose Exeris TLS side rests on two valid repeats of three: 12.7 % (60.9 µs) is the median of all three, the two valid ones give 12.1 % (60.5 µs).
 - **source:** [2026-07-22 memory/CPU sweep report](../results/reports/2026-07-22-entity-read-by-id-memory-cpu-sweep.md)
 
 ### L14

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run-erratum.schema.json",
+  "title": "Run erratum",
+  "description": "erratum.json beside a recorded result.json: what the result states wrongly and the corrected values. The result itself is not rewritten.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "applies_to",
+    "erratum_pr",
+    "recorded_on",
+    "disposition",
+    "defect",
+    "recorded_total_errors",
+    "corrected",
+    "note"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "applies_to": {
+      "const": "result.json"
+    },
+    "erratum_pr": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "recorded_on": {
+      "type": "string",
+      "format": "date"
+    },
+    "disposition": {
+      "enum": [
+        "excluded",
+        "latency_censored"
+      ],
+      "description": "excluded: not a valid repeat. latency_censored: throughput and CPU stand, the top of the latency distribution is missing."
+    },
+    "defect": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recorded_total_errors": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "corrected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "socket_errors",
+        "non_2xx_responses",
+        "total_errors",
+        "error_rate_pct"
+      ],
+      "properties": {
+        "socket_errors": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connect",
+            "read",
+            "write",
+            "timeout"
+          ],
+          "properties": {
+            "connect": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "read": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "write": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "non_2xx_responses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error_rate_pct": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "note": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "applies_to": "result.json",
+  "erratum_pr": 39,
+  "recorded_on": "2026-12-30",
+  "disposition": "excluded",
+  "defect": "Socket errors were counted as 0 in metrics.total_errors and metrics.error_rate_pct.",
+  "recorded_total_errors": 0,
+  "corrected": {
+    "socket_errors": {
+      "connect": 0,
+      "read": 214,
+      "write": 0,
+      "timeout": 0
+    },
+    "non_2xx_responses": 0,
+    "total_errors": 214,
+    "error_rate_pct": 0.001454
+  },
+  "note": "214 socket read errors; the run is not a valid repeat of the TLS row."
+}

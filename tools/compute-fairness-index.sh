@@ -71,6 +71,10 @@ for f in "$RESULT_A" "$RESULT_B"; do
     echo "ERROR: Result file is not valid JSON: $f" >&2
     exit 1
   fi
+  if [[ -f "$(dirname "$f")/erratum.json" ]]; then
+    echo "ERROR: $f has an erratum ($(dirname "$f")/erratum.json); no fairness index is computed from it." >&2
+    exit 1
+  fi
 done
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,8 @@
 # Options: --rate N (20000)  --rounds N (2)  --warmup S (60)  --window S (30)  --syscall-window S (20)
 #          --sut-cpus (0-3)  --db-cpus (4-11)  --driver-cpus (12-19)  --output DIR
 #          --db-host NAME  --driver-host NAME  (then --db-cpus and --driver-cpus default to 0-7)
+#          --samples N   one Exeris process, N samples 30 s apart under one uninterrupted load, in place of
+#                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -32,14 +34,14 @@ source tools/bench/lib/target-arm.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST=""
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
-    --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -94,6 +96,13 @@ stop_trial() {
 }
 trap 'stop_trial; on "$DB_HOST" sudo -n systemctl stop postgresql@16-main' EXIT
 
+count_syscalls() {  # <dir> <seconds>
+  # The window is timed by the command perf waits for: with -p, perf adds its duration_time up over threads.
+  sudo -n perf stat -x, -o "$1/perf.csv" -e "$EVENTS" -p "$PID" -- \
+    bash -c 'echo "${EPOCHREALTIME//[!0-9]/}"; sleep "$1"; echo "${EPOCHREALTIME//[!0-9]/}"' _ "$2" > "$1/perf-window"
+  sudo -n chown "$(id -u)" "$1/perf.csv"
+}
+
 snapshot() {  # <dir> <start|end>
   { echo "at ${EPOCHREALTIME//[!0-9]/}"; ss -tinHO state established "sport = :$port" | sed 's/^/ESTAB /'; } > "$1/http-$2.ss"
   cat "/proc/$PID/stat" > "$1/stat-$2"
@@ -142,22 +151,42 @@ trial() {  # <server> <number>
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   # wrk2 calibrates for its first 10 s.
-  drive "$((12 + WINDOW + SYSCALL_WINDOW + 5))" > "$dir/wrk2.log" 2>&1 &
+  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5)) request_bytes i at one
+  (( SAMPLES == 0 )) || load=$((12 + 30 * SAMPLES + 5))
+  # wrk2 sends the request line, the Host header with the port, and nothing else.
+  request_bytes="$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)"
+  drive "$load" > "$dir/wrk2.log" 2>&1 &
   DRIVER_PID=$!
   sleep 12
+  if (( SAMPLES > 0 )); then
+    at=$SECONDS
+    for ((i = 1; i <= SAMPLES; i++)); do
+      one="$dir/samples/$(printf '%03d' "$i")"; mkdir -p "$one"
+      jq --argjson i "$i" '. + {sample: $i}' "$dir/trial.json" > "$one/trial.json"
+      snapshot "$one" start; sleep 18; snapshot "$one" end
+      # The pool closes and opens connections over a long run, so segments to PostgreSQL are left out.
+      rm -f "$one/db-start.ss" "$one/db-end.ss"
+      count_syscalls "$one" 9
+      at=$((at + 30)); (( at <= SECONDS )) || sleep $((at - SECONDS))
+    done
+    wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
+    DRIVER_PID=""
+    ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
+    for one in "$dir"/samples/*; do
+      python3 tools/bench/lib/transport-cost.py trial "$one" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"
+    done
+    python3 tools/bench/lib/transport-cost.py series "$dir"
+    stop_trial
+    return
+  fi
   snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
-  # The window is timed by the command perf waits for: with -p, perf adds its duration_time up over threads.
-  sudo -n perf stat -x, -o "$dir/perf.csv" -e "$EVENTS" -p "$PID" -- \
-    bash -c 'echo "${EPOCHREALTIME//[!0-9]/}"; sleep "$1"; echo "${EPOCHREALTIME//[!0-9]/}"' _ "$SYSCALL_WINDOW" > "$dir/perf-window"
-  sudo -n chown "$(id -u)" "$dir/perf.csv"
+  count_syscalls "$dir" "$SYSCALL_WINDOW"
   wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
   DRIVER_PID=""
   ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
   jq -n --argjson from "$(sed -n '1s/at //p' "$dir/http-start.ss")" --argjson to "${EPOCHREALTIME//[!0-9]/}" \
     '{host_window_us: [$from, $to]}' > "$dir/guest-window.json"
-  # wrk2 sends the request line, the Host header with the port, and nothing else.
-  python3 tools/bench/lib/transport-cost.py trial "$dir" \
-    "$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)" "$RATE" "$(getconf CLK_TCK)"
+  python3 tools/bench/lib/transport-cost.py trial "$dir" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"
   stop_trial
 }
 
@@ -173,6 +202,11 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg dirty "$(git status --porcelain
   '{kind: "diagnostic", started_at: $start, commit: $commit, modified_files: ($dirty | tonumber), guest_kernel: $kernel,
     jdk: $jdk, wrk2_sha256: $wrk2, perf: $perf, postgresql: $pg}' > "$OUT/diagnostic-env.json"
 n=0
+if (( SAMPLES > 0 )); then
+  trial exeris-0.13.2 1
+  cat "$OUT/1-exeris-0.13.2/series.csv"; echo "output: $OUT"
+  exit 0
+fi
 for ((round = 1; round <= ROUNDS; round++)); do
   order=(exeris-0.13.2 quarkus-tuned)
   (( round % 2 )) || order=(quarkus-tuned exeris-0.13.2)

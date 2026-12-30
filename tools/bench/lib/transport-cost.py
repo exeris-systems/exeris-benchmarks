@@ -2,13 +2,14 @@
 """Arithmetic of scripts/run-transport-cost-diagnostic.sh.
 
 transport-cost.py trial <trial-dir> <request-bytes> <rate> <clk-tck>   writes <trial-dir>/diagnostic.json
+transport-cost.py series <trial-dir>                                   writes <trial-dir>/series.csv from samples/*
 transport-cost.py summary <run-dir>                                    writes <run-dir>/DIAGNOSTIC.md
 transport-cost.py vhost <run-dir> <samples>                            adds the host's vhost time per request
     <samples> is the output of `pve-thread-layout.sh cpu-time`, taken on the host over the whole run
 
 Inputs of a trial, all read on the target's host:
   http-start.ss, http-end.ss   `ss -tinHO` of the target's client connections, first line "at <epoch us>"
-  db-start.ss, db-end.ss       the same for the target's connections to PostgreSQL
+  db-start.ss, db-end.ss       the same for the target's connections to PostgreSQL; absent in a sample
   stat-start, stat-end         /proc/<pid>/stat at the same two moments
   cpus-start, cpus-end         per-CPU lines of /proc/stat at the same two moments
   threads-start, threads-end   /proc/<pid>/task/*/stat, kept for reading by hand
@@ -85,7 +86,9 @@ def trial(directory, request_bytes, rate, clk_tck):
     achieved = requests / seconds
     if not requests or abs(achieved / rate - 1) > 0.02:
         sys.exit(f"ERROR: {achieved:.0f} requests/s in the window, {rate} asked for; the rate was not held")
-    _, db, db_before, db_after = delta(directory, "db", False)
+    db, db_before, db_after = None, (), ()
+    if "sample" not in json.load(open(os.path.join(directory, "trial.json"))):
+        _, db, db_before, db_after = delta(directory, "db", False)
 
     def cpu(name):
         fields = open(os.path.join(directory, name)).read().rsplit(")", 1)[1].split()
@@ -111,7 +114,7 @@ def trial(directory, request_bytes, rate, clk_tck):
     total = calls.pop("sys_enter")
     # Each segment with data leaves through a call of its own unless calls are batched in io_uring.
     if "io_uring_enter" not in {k for k, v in calls.items() if v} and \
-            total / traced < 0.98 * (http["data_segs_out"] + db["data_segs_out"]) / requests:
+            total / traced < 0.98 * (http["data_segs_out"] + (db["data_segs_out"] if db else 0)) / requests:
         sys.exit("ERROR: fewer system calls than segments sent; the two windows do not describe the same load")
     by_name = {k: round(v / traced, 4) for k, v in sorted(calls.items(), key=lambda i: -i[1]) if v}
     by_name["other"] = round((total - sum(calls.values())) / traced, 4)
@@ -122,9 +125,9 @@ def trial(directory, request_bytes, rate, clk_tck):
         "window_us": [window0, window0 + round(seconds * 1e6)], "requested_rate": rate, "achieved_rate": round(achieved, 1),
         "window_seconds": round(seconds, 3), "requests": requests,
         "syscall_window_seconds": round(elapsed, 3),
-        "client_connections": len(after), "db_connections": [len(db_before), len(db_after)],
+        "client_connections": len(after), "db_connections": [len(db_before), len(db_after)] if db else None,
         "client_side_per_request": per_request(http, requests),
-        "database_side_per_request": per_request(db, requests),
+        "database_side_per_request": per_request(db, requests) if db else None,
         "syscalls_per_request": {"total": round(total / traced, 4), "by_name": by_name},
         "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},
         "target_cpus": whole,
@@ -161,6 +164,20 @@ def vhost(directory, samples):
         t["host_vhost_us_per_request"] = out
         json.dump(t, open(path, "w"), indent=2)
     summary(directory)
+
+
+def series(directory):
+    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct"]
+    samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
+    if not samples:
+        sys.exit("ERROR: no sample")
+    for t in samples:
+        calls = t["syscalls_per_request"]
+        out.append(",".join(str(x) for x in (
+            round((t["window_us"][0] - samples[0]["window_us"][0]) / 1e6), t["cpu_us_per_request"]["user"],
+            t["cpu_us_per_request"]["system"], *(calls["by_name"].get(n, 0) for n in ("futex", "epoll_wait", "epoll_ctl")),
+            calls["total"], t["target_cpus"]["steal_pct"])))
+    open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 
 def summary(directory):
@@ -211,6 +228,8 @@ def summary(directory):
 
 if sys.argv[1] == "trial":
     trial(sys.argv[2], *map(int, sys.argv[3:6]))
+elif sys.argv[1] == "series":
+    series(sys.argv[2])
 elif sys.argv[1] == "vhost":
     vhost(*sys.argv[2:4])
 else:

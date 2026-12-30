@@ -32,6 +32,12 @@ jq -e '.requests == 1000 and .comparison_eligible == false and .kind == "diagnos
   and .target_cpus == {us_per_request: {user: 20, system: 30, irq: 0, softirq: 50}, busy_pct: 5.5, steal_pct: 0.5}' "$d/diagnostic.json" >/dev/null \
   || { cat "$d/diagnostic.json"; fail "arithmetic"; }
 [[ "$(head -1 "$T/DIAGNOSTIC.md")" == "# DIAGNOSTIC ONLY"* ]] || fail "the summary is not labelled"
+s="$T/series/samples/001"; mkdir -p "$s"; cp "$d"/* "$s/"; rm "$s"/db-*.ss "$s/diagnostic.json"
+$C trial "$s" 100 100 100 2>/dev/null && fail "accepted a trial without the PostgreSQL connections"
+jq '. + {sample: 1}' "$d/trial.json" > "$s/trial.json"
+$C trial "$s" 100 100 100
+$C series "$T/series"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5" ]] || fail "series: $(cat "$T/series/series.csv")"
 v() { echo "# host-virtio-cpu v1 clk_tck=100 host=h"; for s in "$@"; do echo "sample $s"; done; }
 v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 0 0 ok" "6000000 1 sut 130 4 0 0 ok" \
   "8500000 1 sut 140 4 0 0 ok" "10500000 1 sut 150 4 0 0 ok" "11500000 1 sut 170 4 0 0 ok" > "$T/vhost"

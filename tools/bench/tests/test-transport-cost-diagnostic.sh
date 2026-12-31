@@ -84,4 +84,17 @@ for want in '+2.00 7.00 7.00 9.00 9.00 apart w' '+2.50 2.00 2.00 4.00 5.00 apart
   tr -s ' ' <<<"$out" | grep -qF -- "$want" || { echo "FAIL: CPU profile lacks: $want" >&2; echo "$out" >&2; exit 1; }
 done
 rm -rf "$P"
+# Arrivals: bursts of 20 packets 2 us apart every 1 ms are bursty per 100 us and near even per 1 ms.
+P="$(mktemp -d)"
+awk 'BEGIN { t = 1000; for (i = 0; i < 40000; i++) { t += (i % 20 == 0) ? 0.000962 : 0.000002
+  printf "%.6f lo In IP 127.0.0.1.%d > 127.0.0.1.9030: tcp 62\n", t, 40000 + i % 128 } }' > "$P/a.txt"
+echo "0 packets dropped by kernel" > "$P/a.log"
+python3 tools/bench/lib/arrivals.py "$P/a.txt" "$P/a.log" 20000 > "$P/a.json"
+jq -e '.connections_seen == 128 and .dropped_by_kernel == 0 and (.rate | . > 19900 and . < 20100)
+  and .per_100us.dispersion > 10 and .per_1ms.dispersion < 0.1 and .share_within_20us_of_previous > 0.9
+  and .per_100us.empty_share > 0.85' "$P/a.json" >/dev/null || fail "arrivals: $(cat "$P/a.json")"
+head -5 "$P/a.txt" > "$P/few.txt"
+python3 tools/bench/lib/arrivals.py "$P/few.txt" "$P/a.log" 20000 >/dev/null 2>&1 && fail "arrivals accepted 5 packets"
+bash $S --diagnostic-mode transport-cost --capture 10 >/dev/null 2>"$T/err" && fail "--capture ran without --reconnect"
+rm -rf "$P"
 echo "PASS: transport-cost diagnostic"

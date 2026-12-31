@@ -27,6 +27,10 @@
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
 #          --reconnect 1  with --samples N: N windows of --window and --syscall-window seconds, each under a
 #                        wrk2 process of its own, so with new connections to the same Exeris process
+#          --capture S   with --reconnect: after the system-call window of each sample, S seconds of the
+#                        arrival times of request packets at the server port (tcpdump, headers only); kept
+#                        as histograms in arrivals.json, the packet list is deleted
+#          --threads N --connections N  for wrk2, in place of the contract's; recorded in trial.json
 #          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
 #                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
 #          --jfr 1       with --samples: JIT compilations and deoptimisations from the start (jit.jfr)
@@ -53,7 +57,7 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=0 THREADS_OPT="" CONNECTIONS_OPT=""
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
@@ -61,7 +65,7 @@ while [[ $# -gt 0 ]]; do
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
     --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
-    --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --capture) CAPTURE="$2" ;; --threads) THREADS_OPT="$2" ;; --connections) CONNECTIONS_OPT="$2" ;; --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -94,6 +98,9 @@ export JDK25_HOME JAVA_HOME="$JDK25_HOME"
 contract() { jq -r --arg c "$CONTRACT" ".fixed_contracts[\$c].$1" scenarios/entity-read-by-id/scenario.json; }
 ENDPOINT="$(contract endpoint)"; URL_PATH="${ENDPOINT#GET }"
 THREADS="$(contract threads)" CONNECTIONS="$(contract connections)"
+[[ "$CAPTURE" =~ ^[0-9]+$ && "${THREADS_OPT:-1}" =~ ^[1-9][0-9]*$ && "${CONNECTIONS_OPT:-1}" =~ ^[1-9][0-9]*$ ]] \
+  || die "--capture, --threads and --connections take whole numbers"
+THREADS="${THREADS_OPT:-$THREADS}" CONNECTIONS="${CONNECTIONS_OPT:-$CONNECTIONS}"
 
 declare -A PORT=([exeris-0.11.0]=9023 [exeris-0.12.0]=9029 [exeris-0.13.2]=9030 [quarkus-tuned]=9003)
 declare -A ENV_FILE=([exeris-0.11.0]=runtime/drivers/env/exeris-k0110-j25.env [exeris-0.12.0]=runtime/drivers/env/exeris-k0120-j25.env
@@ -110,6 +117,7 @@ for s in "${SERVER_LIST[@]}"; do
   [[ -z "$PIN" || "$s" == exeris-* ]] || die "--pin-threads is for Exeris"
 done
 (( SAMPLES > 0 )) || [[ "$RECONNECT$JFR$FUTEX_ABOVE" == 00 ]] || die "--reconnect, --jfr and --futex-above need --samples"
+(( CAPTURE == 0 )) || { (( RECONNECT )) && command -v tcpdump >/dev/null; } || die "--capture needs --reconnect 1 and tcpdump"
 if [[ "$CPU_PROFILE" != 0 ]]; then
   [[ "$CPU_PROFILE" =~ ^[0-9]+$ && "$SAMPLES" == 0 ]] || die "--profile takes whole seconds and excludes --samples"
   [[ -x "${ASYNC_PROFILER:-}/bin/asprof" ]] || die "--profile needs ASYNC_PROFILER, the directory of async-profiler"
@@ -213,9 +221,9 @@ trial() {  # <server> <number>
   jq -n --arg server "$server" --argjson trial "$2" --arg endpoint "$ENDPOINT" --arg topology "$TOPOLOGY" \
     --arg profile "$PROFILE" --arg contract "$CONTRACT" --arg body "$(sha256sum <<<"$body" | cut -d' ' -f1)" \
     --arg jar "$(sha256sum "${JAR[$server]}" | cut -d' ' -f1)" --arg sut "$SUT" --arg db "$DB" --arg driver "$DRIVER" \
-    --arg cmdline "$(tr '\0' ' ' < "/proc/$PID/cmdline")" \
+    --arg cmdline "$(tr '\0' ' ' < "/proc/$PID/cmdline")" --argjson threads "$THREADS" --argjson connections "$CONNECTIONS" \
     '{server: $server, trial: $trial, endpoint: $endpoint, hardware_profile: $profile, topology: $topology,
-      workload_contract: $contract, guest_cpus: {sut: $sut, db: $db, loadgen: $driver},
+      workload_contract: $contract, driver_threads: $threads, client_connections_requested: $connections, guest_cpus: {sut: $sut, db: $db, loadgen: $driver},
       body_sha256: $body, jar_sha256: $jar, command_line: $cmdline}' > "$dir/trial.json"
 
   drive() { on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
@@ -232,7 +240,7 @@ trial() {  # <server> <number>
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"
   # wrk2 calibrates for its first 10 s.
-  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0))) request_bytes i at one
+  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0) + (CAPTURE > 0 ? CAPTURE + 3 : 0))) request_bytes i at one
   # wrk2 sends the request line, the Host header with the port, and nothing else.
   request_bytes="$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)"
   if (( RECONNECT )); then
@@ -244,6 +252,13 @@ trial() {  # <server> <number>
       snapshot "$one" start; sleep "$WINDOW"; snapshot "$one" end
       rm -f "$one/db-start.ss" "$one/db-end.ss"
       bench_count_syscalls "$PID" "$one" "$SYSCALL_WINDOW" "$EVENTS"
+      if (( CAPTURE > 0 )); then
+        # Packets towards the server port that carry data: one a request on this contract.
+        sudo -n timeout "$CAPTURE" tcpdump -i any -n -tt -q -s 96 -B 32768 \
+          "tcp dst port $port and dst host $TARGET_ADDRESS and tcp[tcpflags] & tcp-push != 0" > "$one/arrivals.txt" 2> "$one/tcpdump.log" || true
+        python3 tools/bench/lib/arrivals.py "$one/arrivals.txt" "$one/tcpdump.log" "$RATE" > "$one/arrivals.json" || die "no arrivals, see $one/tcpdump.log"
+        rm -f "$one/arrivals.txt"
+      fi
       wait "$DRIVER_PID" || die "wrk2 failed, see $one/wrk2.log"
       DRIVER_PID=""
       ! grep -E "Socket errors|Non-2xx" "$one/wrk2.log" || die "the load driver saw errors"

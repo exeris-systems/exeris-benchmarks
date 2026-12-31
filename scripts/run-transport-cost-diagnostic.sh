@@ -27,9 +27,16 @@
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
 #          --reconnect 1  with --samples N: N windows of --window and --syscall-window seconds, each under a
 #                        wrk2 process of its own, so with new connections to the same Exeris process
-#          --capture S   with --reconnect: after the system-call window of each sample, S seconds of the
-#                        arrival times of request packets at the server port (tcpdump, headers only); kept
-#                        as histograms in arrivals.json, the packet list is deleted
+#          --capture S   (10; 0 for none) after the system-call window of a trial or of each --reconnect sample,
+#                        and once after the last sample of an uninterrupted series: S seconds of the arrival
+#                        times of request packets at the server port (tcpdump, headers only); kept as
+#                        histograms in arrivals.json and in diagnostic.json, the packet list is deleted
+#          --generator wrk2|hyperfoil|alternate   (wrk2) the fixed-rate load generator. hyperfoil is Hyperfoil's
+#                        wrk2 command through jbang (JBANG, default ~/.jbang/bin/jbang) on JDK25_HOME, single
+#                        guest only; its request has no port in the Host header. alternate, with --reconnect:
+#                        wrk2 in odd samples, Hyperfoil in even ones, against the same server process.
+#                        Every window records the generator's CPU time and epoll calls, for Hyperfoil also
+#                        version, JVM flags, collector, safepoint pauses and blocked time (generator.json)
 #          --threads N --connections N  for wrk2, in place of the contract's; recorded in trial.json
 #          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
 #                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
@@ -57,7 +64,7 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=0 THREADS_OPT="" CONNECTIONS_OPT=""
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT=""
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
@@ -65,7 +72,7 @@ while [[ $# -gt 0 ]]; do
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
     --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
-    --capture) CAPTURE="$2" ;; --threads) THREADS_OPT="$2" ;; --connections) CONNECTIONS_OPT="$2" ;; --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --capture) CAPTURE="$2" ;; --generator) GENERATOR="$2" ;; --threads) THREADS_OPT="$2" ;; --connections) CONNECTIONS_OPT="$2" ;; --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -117,7 +124,15 @@ for s in "${SERVER_LIST[@]}"; do
   [[ -z "$PIN" || "$s" == exeris-* ]] || die "--pin-threads is for Exeris"
 done
 (( SAMPLES > 0 )) || [[ "$RECONNECT$JFR$FUTEX_ABOVE" == 00 ]] || die "--reconnect, --jfr and --futex-above need --samples"
-(( CAPTURE == 0 )) || { (( RECONNECT )) && command -v tcpdump >/dev/null; } || die "--capture needs --reconnect 1 and tcpdump"
+(( CAPTURE == 0 )) || command -v tcpdump >/dev/null || die "arrival capture needs tcpdump (--capture 0 leaves it out)"
+JBANG="${JBANG:-$HOME/.jbang/bin/jbang}"
+case "$GENERATOR" in
+  wrk2) ;;
+  hyperfoil|alternate)
+    [[ -z "$DRIVER_HOST" && -x "$JBANG" ]] || die "--generator $GENERATOR runs in the target's guest and needs jbang (JBANG)"
+    [[ "$GENERATOR" == hyperfoil || "$RECONNECT" == 1 ]] || die "--generator alternate needs --reconnect 1" ;;
+  *) die "--generator is wrk2, hyperfoil or alternate" ;;
+esac
 if [[ "$CPU_PROFILE" != 0 ]]; then
   [[ "$CPU_PROFILE" =~ ^[0-9]+$ && "$SAMPLES" == 0 ]] || die "--profile takes whole seconds and excludes --samples"
   [[ -x "${ASYNC_PROFILER:-}/bin/asprof" ]] || die "--profile needs ASYNC_PROFILER, the directory of async-profiler"
@@ -184,7 +199,7 @@ finish_series() {  # <trial dir> <request bytes>
   fi
   stop_trial
   for one in "$1"/samples/*; do
-    python3 tools/bench/lib/transport-cost.py trial "$one" "$2" "$RATE" "$(getconf CLK_TCK)"
+    python3 tools/bench/lib/transport-cost.py trial "$one" "$(cat "$one/request-bytes" 2>/dev/null || echo "$2")" "$RATE" "$(getconf CLK_TCK)"
   done
   python3 tools/bench/lib/transport-cost.py series "$1"
   [[ -z "$CORES" || ! -f "$1/threads-watch" ]] || python3 tools/bench/lib/thread-counters.py placement "$1" "$CORES"
@@ -226,7 +241,63 @@ trial() {  # <server> <number>
       workload_contract: $contract, driver_threads: $threads, client_connections_requested: $connections, guest_cpus: {sut: $sut, db: $db, loadgen: $driver},
       body_sha256: $body, jar_sha256: $jar, command_line: $cmdline}' > "$dir/trial.json"
 
-  drive() { on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"; }
+  # drive <seconds of load> [generator] [directory for the generator's own files]
+  # Hyperfoil starts in about 3 s and calibrates for 6 s before the duration it is given; wrk2 calibrates
+  # inside its duration. LEAD is the time from the start of either to a settled load.
+  declare -A LEAD=([wrk2]=12 [hyperfoil]=15)
+  drive() {
+    local gen="${2:-$FIRST_GENERATOR}" to
+    if [[ "$gen" == hyperfoil ]]; then
+      to="$(realpath "${3:-$dir}")"
+      JAVA_HOME="$JDK25_HOME" taskset -c "$DRIVER" "$JBANG" "-R-Xlog:gc:file=$to/generator-gc.log:tm" \
+        "-R-Xlog:safepoint:file=$to/generator-safepoint.log:tm" -R--enable-native-access=ALL-UNNAMED wrk2@hyperfoil \
+        -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$(( $1 - 9 ))s" -o "$to/hyperfoil-report.html" "$url"
+    else
+      on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"
+    fi
+  }
+  # The generator's process: the newest wrk2, or the newest JVM whose command line names Hyperfoil's wrk2.
+  generator_pid() {
+    local p found=""
+    if [[ "$1" == wrk2 ]]; then on "$DRIVER_HOST" pgrep -n -x "$(basename "$WRK2")"; return; fi
+    for p in $(pgrep -x java); do ! grep -qa 'hyperfoil.cli.commands.Wrk2' "/proc/$p/cmdline" 2>/dev/null || found="$p"; done
+    [[ -n "$found" ]] && echo "$found"
+  }
+  generator_stat() {  # <generator> <dir> <start|end>
+    GENERATOR_PID="$(generator_pid "$1")" || die "no $1 process"
+    { echo "at ${EPOCHREALTIME//[!0-9]/}"; on "$DRIVER_HOST" cat "/proc/$GENERATOR_PID/stat"; } > "$2/generator-stat-$3"
+  }
+  # After the system-call window: the arrival times of requests, and what the generator's event loop calls.
+  capture() {  # <generator> <dir>
+    (( CAPTURE > 0 )) || return 0
+    [[ -n "$DRIVER_HOST" ]] || sudo -n perf stat -x, -o "$2/generator-epoll.csv" -p "$(generator_pid "$1")" \
+      -e syscalls:sys_enter_epoll_wait,syscalls:sys_enter_epoll_pwait,syscalls:sys_enter_epoll_pwait2 -- sleep "$CAPTURE" &
+    # Packets towards the server port that carry data: one a request on this contract.
+    sudo -n timeout "$CAPTURE" tcpdump -i any -n -tt -q -s 96 -B 32768 \
+      "tcp dst port $port and dst host $TARGET_ADDRESS and tcp[tcpflags] & tcp-push != 0" > "$2/arrivals.txt" 2> "$2/tcpdump.log" || true
+    wait $! 2>/dev/null || true
+    [[ ! -f "$2/generator-epoll.csv" ]] || sudo -n chown "$(id -u)" "$2/generator-epoll.csv"
+    python3 tools/bench/lib/arrivals.py "$2/arrivals.txt" "$2/tcpdump.log" "$RATE" > "$2/arrivals.json" || die "no arrivals, see $2/tcpdump.log"
+    rm -f "$2/arrivals.txt"
+    [[ "$1" != hyperfoil ]] || { "$JDK25_HOME/bin/jcmd" "$GENERATOR_PID" VM.version; "$JDK25_HOME/bin/jcmd" "$GENERATOR_PID" VM.flags; } > "$2/generator-jvm.txt" 2>&1 || true
+  }
+  generator_done() {  # <generator> <dir> <log>: after the generator has ended
+    if [[ "$1" == hyperfoil ]]; then
+      python3 tools/bench/lib/generator-health.py "$2" hyperfoil "$(getconf CLK_TCK)" "$3" "$CAPTURE" > "$2/generator.json" || die "Hyperfoil saw errors, see $3"
+      rm -f "$2/hyperfoil-report.html"
+    else
+      ! grep -E "Socket errors|Non-2xx" "$3" || die "the load driver saw errors"
+      [[ ! -f "$2/generator-stat-start" ]] || python3 tools/bench/lib/generator-health.py "$2" wrk2 "$(getconf CLK_TCK)" "$3" "$CAPTURE" > "$2/generator.json"
+    fi
+  }
+  # wrk2 sends the request line, the Host header with the port, and nothing else; Hyperfoil a lower-case
+  # host header without the port.
+  request_bytes() {
+    if [[ "$1" == hyperfoil ]]; then printf 'GET %s HTTP/1.1\r\nhost: %s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" | wc -c
+    else printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c; fi
+  }
+  local FIRST_GENERATOR="$GENERATOR" GENERATOR_PID="" gen
+  [[ "$GENERATOR" != alternate ]] || FIRST_GENERATOR=wrk2
   if [[ "$JFR" == 1 ]]; then
     printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><configuration version="2.0">' \
       '<event name="jdk.Compilation"><setting name="enabled">true</setting><setting name="threshold">0 ms</setting></event>' \
@@ -235,42 +306,40 @@ trial() {  # <server> <number>
       '</configuration>' > "$dir/jit.jfc"
     "$JDK25_HOME/bin/jcmd" "$PID" JFR.start name=jit "settings=$(realpath "$dir")/jit.jfc" > "$dir/jfr-start.log" || die "JFR did not start"
   fi
-  drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "wrk2 failed, see $dir/wrk2-warmup.log"
+  drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "the generator failed, see $dir/wrk2-warmup.log"
+  rm -f "$dir/hyperfoil-report.html" "$dir"/generator-*.log
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"
-  # wrk2 calibrates for its first 10 s.
-  local load=$((12 + WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0) + (CAPTURE > 0 ? CAPTURE + 3 : 0))) request_bytes i at one
-  # wrk2 sends the request line, the Host header with the port, and nothing else.
-  request_bytes="$(printf 'GET %s HTTP/1.1\r\nHost: %s:%s\r\n\r\n' "$URL_PATH" "$TARGET_ADDRESS" "$port" | wc -c)"
+  gen="$FIRST_GENERATOR"
+  local after=$((WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0) + (CAPTURE > 0 ? CAPTURE + 3 : 0))) load request_bytes i at one
+  request_bytes="$(request_bytes "$gen")"
   if (( RECONNECT )); then
     for ((i = 1; i <= SAMPLES; i++)); do
       one="$(sample_dir "$dir" "$i")"
-      drive "$load" > "$one/wrk2.log" 2>&1 &
+      [[ "$GENERATOR" != alternate ]] || { gen=wrk2; (( i % 2 )) || gen=hyperfoil; }
+      jq --arg g "$gen" '. + {generator: $g}' "$one/trial.json" > "$one/.trial" && mv "$one/.trial" "$one/trial.json"
+      request_bytes "$gen" > "$one/request-bytes"
+      drive "$(( ${LEAD[$gen]} + after ))" "$gen" "$one" > "$one/wrk2.log" 2>&1 &
       DRIVER_PID=$!
-      sleep 12
-      snapshot "$one" start; sleep "$WINDOW"; snapshot "$one" end
+      sleep "${LEAD[$gen]}"
+      generator_stat "$gen" "$one" start; snapshot "$one" start; sleep "$WINDOW"; snapshot "$one" end; generator_stat "$gen" "$one" end
       rm -f "$one/db-start.ss" "$one/db-end.ss"
       bench_count_syscalls "$PID" "$one" "$SYSCALL_WINDOW" "$EVENTS"
-      if (( CAPTURE > 0 )); then
-        # Packets towards the server port that carry data: one a request on this contract.
-        sudo -n timeout "$CAPTURE" tcpdump -i any -n -tt -q -s 96 -B 32768 \
-          "tcp dst port $port and dst host $TARGET_ADDRESS and tcp[tcpflags] & tcp-push != 0" > "$one/arrivals.txt" 2> "$one/tcpdump.log" || true
-        python3 tools/bench/lib/arrivals.py "$one/arrivals.txt" "$one/tcpdump.log" "$RATE" > "$one/arrivals.json" || die "no arrivals, see $one/tcpdump.log"
-        rm -f "$one/arrivals.txt"
-      fi
-      wait "$DRIVER_PID" || die "wrk2 failed, see $one/wrk2.log"
+      capture "$gen" "$one"
+      wait "$DRIVER_PID" || die "the generator failed, see $one/wrk2.log"
       DRIVER_PID=""
-      ! grep -E "Socket errors|Non-2xx" "$one/wrk2.log" || die "the load driver saw errors"
+      generator_done "$gen" "$one" "$one/wrk2.log"
       sleep 5
     done
     finish_series "$dir" "$request_bytes"
     return
   fi
-  (( SAMPLES == 0 )) || load=$((12 + 30 * SAMPLES + 5))
+  load=$(( ${LEAD[$gen]} + after ))
+  (( SAMPLES == 0 )) || load=$(( ${LEAD[$gen]} + 30 * SAMPLES + 5 + (CAPTURE > 0 ? CAPTURE + 3 : 0) ))
   drive "$load" > "$dir/wrk2.log" 2>&1 &
   DRIVER_PID=$!
-  sleep 12
+  sleep "${LEAD[$gen]}"
   if (( SAMPLES > 0 )); then
     watch_threads "$dir" & WATCH_PID=$!
     at=$SECONDS
@@ -291,22 +360,24 @@ trial() {  # <server> <number>
       fi
       at=$((at + 30)); (( at <= SECONDS )) || sleep $((at - SECONDS))
     done
-    wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
+    capture "$gen" "$dir"
+    wait "$DRIVER_PID" || die "the generator failed, see $dir/wrk2.log"
     DRIVER_PID=""
-    ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
+    generator_done "$gen" "$dir" "$dir/wrk2.log"
     finish_series "$dir" "$request_bytes"
     return
   fi
   watch_threads "$dir" & WATCH_PID=$!
-  snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end
+  generator_stat "$gen" "$dir" start; snapshot "$dir" start; sleep "$WINDOW"; snapshot "$dir" end; generator_stat "$gen" "$dir" end
   kill "$WATCH_PID" 2>/dev/null || true; wait "$WATCH_PID" 2>/dev/null || true; WATCH_PID=""
   # A sample every ms of CPU time spent outside the kernel; the thread's name is the first frame.
   [[ "$CPU_PROFILE" == 0 ]] || "$ASYNC_PROFILER/bin/asprof" -e cpu-clock --all-user -i 1ms -t -d "$CPU_PROFILE" -o collapsed \
     -f "$(realpath "$dir")/user.collapsed" "$PID" > "$dir/asprof.log" 2>&1 || die "no CPU profile, see $dir/asprof.log"
   bench_count_syscalls "$PID" "$dir" "$SYSCALL_WINDOW" "$EVENTS"
-  wait "$DRIVER_PID" || die "wrk2 failed, see $dir/wrk2.log"
+  capture "$gen" "$dir"
+  wait "$DRIVER_PID" || die "the generator failed, see $dir/wrk2.log"
   DRIVER_PID=""
-  ! grep -E "Socket errors|Non-2xx" "$dir/wrk2.log" || die "the load driver saw errors"
+  generator_done "$gen" "$dir" "$dir/wrk2.log"
   jq -n --argjson from "$(sed -n '1s/at //p' "$dir/http-start.ss")" --argjson to "${EPOCHREALTIME//[!0-9]/}" \
     '{host_window_us: [$from, $to]}' > "$dir/guest-window.json"
   python3 tools/bench/lib/transport-cost.py trial "$dir" "$request_bytes" "$RATE" "$(getconf CLK_TCK)"

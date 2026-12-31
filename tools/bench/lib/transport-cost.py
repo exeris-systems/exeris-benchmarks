@@ -161,6 +161,18 @@ def trial(directory, request_bytes, rate, clk_tck):
     if os.path.exists(selectors) and os.path.getsize(selectors):
         counters["connections_per_selector"] = "/".join(
             str(e["client_connections"]) for e in json.load(open(selectors))["epolls"] if e["client_connections"])
+    # The arrival pattern of the requests and the generator's own figures, when the run recorded them.
+    for name, key in (("arrivals.json", "arrivals"), ("generator.json", "generator_health")):
+        path = os.path.join(directory, name)
+        if os.path.exists(path) and os.path.getsize(path):
+            counters[key] = json.load(open(path))
+    if "arrivals" in counters:
+        a = counters["arrivals"]
+        counters["arrivals"] = {
+            "seconds": a["seconds"], "rate": a["rate"], "dropped_by_kernel": a["dropped_by_kernel"],
+            "dispersion_per_1ms": a["per_1ms"]["dispersion"], "dispersion_per_100us": a["per_100us"]["dispersion"],
+            "share_of_gaps_up_to_20us": a["share_of_gaps_up_to_20us"], "gap_us": a["gap_us"], "gap_share": a["gap_share"],
+            "p99_per_1ms": a["per_1ms"]["p99"], "empty_100us_share": a["per_100us"]["empty_share"]}
     json.dump({
         "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
         "comparison_eligible": False, **meta,
@@ -209,7 +221,7 @@ def vhost(directory, samples):
 
 
 def series(directory):
-    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector"]
+    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us"]
     samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
     if not samples:
         sys.exit("ERROR: no sample")
@@ -219,7 +231,8 @@ def series(directory):
             round((t["window_us"][0] - samples[0]["window_us"][0]) / 1e6), t["cpu_us_per_request"]["user"],
             t["cpu_us_per_request"]["system"], *(calls["by_name"].get(n, 0) for n in ("futex", "epoll_wait", "epoll_ctl")),
             calls["total"], t["target_cpus"]["steal_pct"], *(t.get("thread_counters", {}).get(n + "_per_request", "")
-                                                            for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""))))
+                                                            for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""),
+            t.get("generator", ""), *(t.get("arrivals", {}).get(n, "") for n in ("dispersion_per_1ms", "share_of_gaps_up_to_20us")))))
     open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 

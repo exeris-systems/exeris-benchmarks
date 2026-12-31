@@ -37,7 +37,7 @@ $C trial "$s" 100 100 100 2>/dev/null && fail "accepted a trial without the Post
 jq '. + {sample: 1}' "$d/trial.json" > "$s/trial.json"
 $C trial "$s" 100 100 100
 $C series "$T/series"
-[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,," ]] || fail "series: $(cat "$T/series/series.csv")"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,,,,," ]] || fail "series: $(cat "$T/series/series.csv")"
 v() { echo "# host-virtio-cpu v1 clk_tck=100 host=h"; for s in "$@"; do echo "sample $s"; done; }
 v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 0 0 ok" "6000000 1 sut 130 4 0 0 ok" \
   "8500000 1 sut 140 4 0 0 ok" "10500000 1 sut 150 4 0 0 ok" "11500000 1 sut 170 4 0 0 ok" > "$T/vhost"
@@ -91,10 +91,30 @@ awk 'BEGIN { t = 1000; for (i = 0; i < 40000; i++) { t += (i % 20 == 0) ? 0.0009
 echo "0 packets dropped by kernel" > "$P/a.log"
 python3 tools/bench/lib/arrivals.py "$P/a.txt" "$P/a.log" 20000 > "$P/a.json"
 jq -e '.connections_seen == 128 and .dropped_by_kernel == 0 and (.rate | . > 19900 and . < 20100)
-  and .per_100us.dispersion > 10 and .per_1ms.dispersion < 0.1 and .share_within_20us_of_previous > 0.9
+  and .per_100us.dispersion > 10 and .per_1ms.dispersion < 0.1 and .share_of_gaps_up_to_20us > 0.9
   and .per_100us.empty_share > 0.85' "$P/a.json" >/dev/null || fail "arrivals: $(cat "$P/a.json")"
 head -5 "$P/a.txt" > "$P/few.txt"
 python3 tools/bench/lib/arrivals.py "$P/few.txt" "$P/a.log" 20000 >/dev/null 2>&1 && fail "arrivals accepted 5 packets"
-bash $S --diagnostic-mode transport-cost --capture 10 >/dev/null 2>"$T/err" && fail "--capture ran without --reconnect"
+bash $S --diagnostic-mode transport-cost --generator alternate >/dev/null 2>"$T/err" && fail "--generator alternate ran without --reconnect"
+bash $S --diagnostic-mode transport-cost --generator other >/dev/null 2>"$T/err" && fail "an unknown generator was accepted"
+# Generator health: 3000 ticks of CPU over a 30 s window on 100 ticks a second is one core; two safepoints inside it.
+mkdir "$P/g"
+printf 'at 1000000000\n%s\n' "7 (java) S 1 1 1 0 -1 0 0 0 0 0 1000 500 0 0 20 0 30 0 1 1 1" > "$P/g/generator-stat-start"
+printf 'at 1030000000\n%s\n' "7 (java) S 1 1 1 0 -1 0 0 0 0 0 3000 1500 0 0 20 0 30 0 1 1 1" > "$P/g/generator-stat-end"
+printf '%s\n' '[999000ms] Safepoint "G1CollectForAllocation", Time since last: 1 ns, Reaching safepoint: 1 ns, At safepoint: 1 ns, Leaving safepoint: 1 ns, Total: 9000000 ns, Threads: 0 runnable, 10 total' \
+  '[1001000ms] Safepoint "G1CollectForAllocation", Time since last: 1 ns, Reaching safepoint: 1 ns, At safepoint: 1 ns, Leaving safepoint: 1 ns, Total: 2000000 ns, Threads: 0 runnable, 10 total' \
+  '[1002000ms] Safepoint "ICBufferFull", Time since last: 1 ns, Reaching safepoint: 1 ns, At safepoint: 1 ns, Leaving safepoint: 1 ns, Total: 500000 ns, Threads: 0 runnable, 10 total' > "$P/g/generator-safepoint.log"
+echo '[998000ms] Using G1' > "$P/g/generator-gc.log"
+printf '%s\n' '1000,,syscalls:sys_enter_epoll_wait,1,100' '0,,syscalls:sys_enter_epoll_pwait,1,100' '9000,,syscalls:sys_enter_epoll_pwait2,1,100' > "$P/g/generator-epoll.csv"
+printf '%s\n' '7:' 'OpenJDK 64-Bit Server VM version 25.0.4+7-LTS' 'JDK 25.0.4' '7:' '-XX:+UseG1GC -XX:MaxHeapSize=1073741824' > "$P/g/generator-jvm.txt"
+report() { printf '<html><script>window.x = {"$schema":"s","version":"0.30.0","commit":"abc","failures":[],"stats":[{"name":"calibration","total":{"summary":{"requestCount":6,"responseCount":6,"blockedTime":0,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":6,"status_3xx":0,"status_4xx":0,"status_5xx":0,"status_other":0}}}}},{"name":"test","total":{"summary":{"requestCount":60,"responseCount":60,"blockedTime":%s,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":%s,"status_3xx":0,"status_4xx":0,"status_5xx":%s,"status_other":0}}}}}]};</script></html>' "$@" > "$P/g/hyperfoil-report.html"; }
+report 3000000 60 0
+python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 > "$P/g/generator.json" || fail "generator health refused a clean report"
+jq -e '.generator == "hyperfoil" and .version == "0.30.0" and .commit == "abc" and .collector == "G1" and .cpu_cores == 1
+  and .safepoints.count == 2 and .safepoints.total_ms == 2.5 and .safepoints.max_ms == 2 and .blocked_time_ms == 3
+  and .epoll.used == "epoll_pwait2" and .epoll.calls_per_second.epoll_pwait2 == 900 and .epoll.calls_per_second.epoll_wait == 100 and (.jvm_flags | test("UseG1GC"))
+  and .requests == 60' "$P/g/generator.json" >/dev/null || fail "generator health: $(cat "$P/g/generator.json")"
+report 0 59 1
+python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 >/dev/null 2>&1 && fail "generator health accepted a 5xx response"
 rm -rf "$P"
 echo "PASS: transport-cost diagnostic"

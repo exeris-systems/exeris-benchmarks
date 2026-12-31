@@ -3,7 +3,7 @@
 
 Prints one JSON object: gaps between consecutive packets as a histogram, packets per 100 us and per
 1 ms bin with their index of dispersion (variance / mean; 1 for Poisson arrivals, 0 for an even
-stream), and the share of packets that arrive within 20 us of the one before. Diagnostic only.
+stream), and the share of gaps of 20 us or less. Diagnostic only.
 """
 import collections
 import json
@@ -53,6 +53,6 @@ print(json.dumps({
     "gap_us": {"p10": round(gaps[len(gaps) // 10], 1), "p50": round(gaps[len(gaps) // 2], 1),
                "p90": round(gaps[len(gaps) * 9 // 10], 1), "p99": round(gaps[len(gaps) * 99 // 100], 1),
                "max": round(gaps[-1], 1)},
-    "gap_share": gap_hist, "share_within_20us_of_previous": round(sum(1 for g in gaps if g < 20) / len(gaps), 4),
+    "gap_share": gap_hist, "share_of_gaps_up_to_20us": round(sum(1 for g in gaps if g <= 20) / len(gaps), 4),
     "per_100us": bins(100), "per_1ms": bins(1000),
 }, indent=2))

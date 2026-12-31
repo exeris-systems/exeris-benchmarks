@@ -486,7 +486,8 @@ n=0
 # A window that failed the schedule-lag gate is kept and marked; the run then ends with status 1.
 lag_gate() {
   local failed
-  failed="$(grep -l '"gate": "fail"' "$OUT"/*/diagnostic.json "$OUT"/*/samples/*/diagnostic.json 2>/dev/null | wc -l)"
+  # grep ends with 2 when one of the two patterns names no file, which is every run.
+  failed="$({ grep -l '"gate": "fail"' "$OUT"/*/diagnostic.json "$OUT"/*/samples/*/diagnostic.json 2>/dev/null || true; } | wc -l)"
   (( failed == 0 )) || die "the schedule-lag gate failed in $failed windows (schedule_lag in their diagnostic.json)"
 }
 if (( SAMPLES > 0 )) && [[ -n "$FUTEX_ABOVE" || "$TRIES" != 1 ]]; then

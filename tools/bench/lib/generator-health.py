@@ -48,7 +48,9 @@ if generator.startswith("hyperfoil"):
     http = lambda s: s["extensions"]["http"]
     out["connection_errors"] = sum(s["connectionErrors"] for s in tests)
     out["connection_errors_allowed"] = int(os.environ.get("BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX", 0))
-    bad = max(0, out["connection_errors"] - out["connection_errors_allowed"]) + sum(s["requestTimeouts"] + s["internalErrors"] + s["invalid"]
+    # Hyperfoil counts the request of a connection that was reset under it as invalid too.
+    invalid = max(0, sum(s["invalid"] for s in tests) - out["connection_errors"])
+    bad = max(0, out["connection_errors"] - out["connection_errors_allowed"]) + invalid + sum(s["requestTimeouts"] + s["internalErrors"]
               + sum(http(s)[k] for k in ("status_3xx", "status_4xx", "status_5xx", "status_other")) for s in tests)
     out["requests"] = sum(s["requestCount"] for s in tests)
     out["measured_seconds"] = round(sum(s["endTime"] - s["startTime"] for s in tests) / 1e3, 3)

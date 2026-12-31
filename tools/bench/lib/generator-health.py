@@ -3,8 +3,9 @@
 
 Reads what the diagnostic left in <dir> for one window: generator-stat-start/end (/proc/<pid>/stat with
 a time line), generator-epoll.csv (perf stat), and for Hyperfoil its report, JVM logs and jcmd output.
-Prints one JSON object. Exits 1 when Hyperfoil's report shows a failure, an error or a response that
-is not 2xx. Diagnostic only.
+Prints one JSON object. Exits 1 when Hyperfoil's report shows an error or a response that is not 2xx.
+Hyperfoil's own failures (a phase in which sessions waited for a free connection) are recorded per
+phase, not refused: they are the schedule lag this file reports. Diagnostic only.
 """
 import json
 import os
@@ -38,7 +39,7 @@ if os.path.exists(path("generator-epoll.csv")):
 
 if generator == "hyperfoil":
     text = open(path("hyperfoil-report.html")).read()
-    report, _ = json.JSONDecoder().raw_decode(text[text.index('{"$schema"'):])
+    report, _ = json.JSONDecoder().raw_decode(text[re.search(r"window\.__DATA__\s*=\s*", text).end():])
     out["version"], out["commit"] = report["version"], report.get("commit")
     tests = [s["total"]["summary"] for s in report["stats"] if s["name"] != "calibration"]
     http = lambda s: s["extensions"]["http"]
@@ -47,6 +48,7 @@ if generator == "hyperfoil":
     out["requests"] = sum(s["requestCount"] for s in tests)
     # Time sessions waited for a free connection: the generator was behind its own schedule.
     out["blocked_time_ms"] = round(sum(s["blockedTime"] for s in tests) / 1e6, 3)
+    out["failures"] = sorted({f"{f['phase']}: {f['message']}" for f in report["failures"]})
     pauses = []
     for line in open(path("generator-safepoint.log")):
         m = re.match(r"\[(\d+)ms\] Safepoint \"(\w+)\".* Total: (\d+) ns", line)
@@ -61,7 +63,7 @@ if generator == "hyperfoil":
         rows = [r for r in open(path("generator-jvm.txt")).read().split("\n") if r and not re.fullmatch(r"\d+:", r)]
         out["jvm_version"] = next((r for r in rows if "version" in r), None)
         out["jvm_flags"] = next((r for r in rows if r.startswith("-XX")), None)
-    if report["failures"] or bad or not tests:
+    if bad or not tests:
         print(json.dumps(out, indent=2))
-        sys.exit(f"ERROR: Hyperfoil reported {len(report['failures'])} failures and {bad} errors or non-2xx responses")
+        sys.exit(f"ERROR: Hyperfoil reported {bad} errors or non-2xx responses in {len(tests)} measured phases")
 print(json.dumps(out, indent=2))

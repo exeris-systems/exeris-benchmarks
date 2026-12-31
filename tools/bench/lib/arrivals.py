@@ -3,7 +3,9 @@
 
 Prints one JSON object: gaps between consecutive packets as a histogram, packets per 100 us and per
 1 ms bin with their index of dispersion (variance / mean; 1 for Poisson arrivals, 0 for an even
-stream), and the share of gaps of 20 us or less. Diagnostic only.
+stream), the share of gaps of 20 us or less, and how far the arrivals stray from an even schedule at the
+requested rate (schedule_deviation_ms: latest minus earliest, against packet n due at n / rate).
+Diagnostic only.
 """
 import collections
 import json
@@ -45,10 +47,13 @@ def bins(width_us):
     }
 
 
+rate = float(sys.argv[3])
+stray = [t - times[0] - n / rate for n, t in enumerate(times)]
 gaps.sort()
 print(json.dumps({
     "kind": "request-arrivals", "packets": len(times), "seconds": round(span, 3), "rate": round(len(times) / span, 1),
-    "requested_rate": float(sys.argv[3]), "connections_seen": len(ports),
+    "requested_rate": rate, "connections_seen": len(ports),
+    "schedule_deviation_ms": round((max(stray) - min(stray)) * 1e3, 3),
     "dropped_by_kernel": int(dropped.group(1)) if dropped else None,
     "gap_us": {"p10": round(gaps[len(gaps) // 10], 1), "p50": round(gaps[len(gaps) // 2], 1),
                "p90": round(gaps[len(gaps) * 9 // 10], 1), "p99": round(gaps[len(gaps) * 99 // 100], 1),

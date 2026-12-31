@@ -37,7 +37,7 @@ $C trial "$s" 100 100 100 2>/dev/null && fail "accepted a trial without the Post
 jq '. + {sample: 1}' "$d/trial.json" > "$s/trial.json"
 $C trial "$s" 100 100 100
 $C series "$T/series"
-[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,,,,," ]] || fail "series: $(cat "$T/series/series.csv")"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,,,,,,2,not_measured" ]] || fail "series: $(cat "$T/series/series.csv")"
 v() { echo "# host-virtio-cpu v1 clk_tck=100 host=h"; for s in "$@"; do echo "sample $s"; done; }
 v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 0 0 ok" "6000000 1 sut 130 4 0 0 ok" \
   "8500000 1 sut 140 4 0 0 ok" "10500000 1 sut 150 4 0 0 ok" "11500000 1 sut 170 4 0 0 ok" > "$T/vhost"
@@ -92,11 +92,48 @@ echo "0 packets dropped by kernel" > "$P/a.log"
 python3 tools/bench/lib/arrivals.py "$P/a.txt" "$P/a.log" 20000 > "$P/a.json"
 jq -e '.connections_seen == 128 and .dropped_by_kernel == 0 and (.rate | . > 19900 and . < 20100)
   and .per_100us.dispersion > 10 and .per_1ms.dispersion < 0.1 and .share_of_gaps_up_to_20us > 0.9
-  and .per_100us.empty_share > 0.85' "$P/a.json" >/dev/null || fail "arrivals: $(cat "$P/a.json")"
+  and .per_100us.empty_share > 0.85 and (.schedule_deviation_ms | . > 0.8 and . < 1.1)' "$P/a.json" >/dev/null || fail "arrivals: $(cat "$P/a.json")"
 head -5 "$P/a.txt" > "$P/few.txt"
 python3 tools/bench/lib/arrivals.py "$P/few.txt" "$P/a.log" 20000 >/dev/null 2>&1 && fail "arrivals accepted 5 packets"
 bash $S --diagnostic-mode transport-cost --generator alternate >/dev/null 2>"$T/err" && fail "--generator alternate ran without --reconnect"
 bash $S --diagnostic-mode transport-cost --generator other >/dev/null 2>"$T/err" && fail "an unknown generator was accepted"
+bash $S --diagnostic-mode transport-cost --generator wrk2,hyperfoil-random >/dev/null 2>"$T/err" && fail "a list of generators ran without --reconnect"
+bash $S --diagnostic-mode transport-cost --samples 2 --futex-above 1 --servers "exeris-0.13.2 quarkus-tuned" --rounds 2 >/dev/null 2>"$T/err" \
+  && fail "--futex-above ran with two servers"
+# Schedule-lag gate: the bursts above stray about 1 ms from an even schedule, and no connection carried no request.
+w="$T/series/samples/001"
+cp "$P/a.json" "$w/arrivals.json"
+lag() { $C trial "$w" 100 100 100; jq -c '.schedule_lag | [.gate, .failed]' "$w/diagnostic.json"; }
+[[ "$(lag)" == '["pass",[]]' ]] || fail "schedule lag: $(jq .schedule_lag "$w/diagnostic.json")"
+jq -e '.client_connections_used == 2 and .arrivals.connections_seen == 128' "$w/diagnostic.json" >/dev/null || fail "connections used"
+[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["fail",["deviation_ms"]]' ]] || fail "a deviation over the threshold passed"
+jq '. + {generator: "hyperfoil-random"}' "$w/trial.json" > "$T/t" && cp "$T/t" "$w/trial.json"
+[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["pass",[]]' ]] || fail "random starts were held to an even schedule"
+jq -e '.schedule_lag.thresholds.rate_error_max_pct == 2' "$w/diagnostic.json" >/dev/null || fail "the rate tolerance of random starts: $(jq -c .schedule_lag "$w/diagnostic.json")"
+echo '{"generator":"hyperfoil-random","blocked_time_ms":50,"measured_seconds":10}' > "$w/generator.json"
+[[ "$(lag)" == '["fail",["blocked_ms_per_s"]]' ]] || fail "5 ms of blocked time a second passed"
+$C series "$T/series"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r' | cut -d, -f12,15,16)" == "hyperfoil-random,2,fail" ]] || fail "series: $(cat "$T/series/series.csv")"
+rm "$w/arrivals.json" "$w/generator.json"
+# Hand-offs at 100 requests/s: 2 s of futex counts and 2 s of wake-ups are 200 requests each.
+printf '%s\n' "/proc/7/task/7/status:Name: java" "/proc/7/task/8/status:Name: worker-1" "/proc/7/task/9/status:Name: worker-2" "/proc/7/task/10/status:Name: selector" > "$P/names"
+printf '%s\n' "# started" "worker-1-8,300,,syscalls:sys_enter_futex,1,100.00,," "worker-2-9,100,,syscalls:sys_enter_futex,1,100.00,," "selector-10,200,,syscalls:sys_enter_futex,1,100.00,," \
+  "java-7,0,,syscalls:sys_enter_futex,1,100.00,," "worker-1-8,200,,syscalls:sys_enter_futex,1,100.00,," "worker-2-9,0,,syscalls:sys_enter_futex,1,100.00,," "selector-10,0,,syscalls:sys_enter_futex,1,100.00,," \
+  "java-7,0,,syscalls:sys_enter_futex,1,100.00,," "worker-1-8,100,,syscalls:sys_enter_futex,1,100.00,," "worker-2-9,100,,syscalls:sys_enter_futex,1,100.00,," "selector-10,200,,syscalls:sys_enter_futex,1,100.00,," \
+  "java-7,0,,syscalls:sys_enter_futex,1,100.00,," > "$P/futex.csv"
+{ for i in $(seq 200); do echo "        selector       7/10      comm=worker-1 pid=8 prio=120 target_cpu=001"; done
+  for i in $(seq 100); do echo "            wrk2      55/56      comm=selector pid=10 prio=120 target_cpu=000"; done
+  for i in $(seq 50); do echo "        worker-2       7/9       comm=postgres pid=70 prio=120 target_cpu=004"; done
+  for i in $(seq 30); do echo "            wrk2      55/56      comm=wrk2 pid=57 prio=120 target_cpu=012"; done; } > "$P/wakeups"
+python3 tools/bench/lib/handoffs.py "$P/futex.csv" 2 "$P/wakeups" 2 "$P/names" 7 100 > "$P/h.json" || fail "hand-offs refused"
+jq -e '.futex_per_request == {all: 3, wait: 1, wake: 2} and .threads[0] == {thread: "worker-#", futex: 2, futex_wait: 1, futex_wake: 1}
+  and .threads[1] == {thread: "selector", futex: 1, futex_wait: 0, futex_wake: 1}
+  and .wakeups_per_request == {all: 1.75, inside_server: 1} and .wakeups[0] == {from: "selector", to: "worker-#", per_request: 1}
+  and .wakeups[1] == {from: "outside: wrk#", to: "selector", per_request: 0.5}
+  and .wakeups[2] == {from: "worker-#", to: "outside: postgres", per_request: 0.25} and (.wakeups | length) == 3' "$P/h.json" >/dev/null \
+  || fail "hand-offs: $(cat "$P/h.json")"
+sed -i '$d' "$P/futex.csv"
+python3 tools/bench/lib/handoffs.py "$P/futex.csv" 2 "$P/wakeups" 2 "$P/names" 7 100 >/dev/null 2>&1 && fail "hand-offs accepted a thread with two of three counts"
 # Generator health: 3000 ticks of CPU over a 30 s window on 100 ticks a second is one core; two safepoints inside it.
 mkdir "$P/g"
 printf 'at 1000000000\n%s\n' "7 (java) S 1 1 1 0 -1 0 0 0 0 0 1000 500 0 0 20 0 30 0 1 1 1" > "$P/g/generator-stat-start"
@@ -107,13 +144,15 @@ printf '%s\n' '[999000ms] Safepoint "G1CollectForAllocation", Time since last: 1
 echo '[998000ms] Using G1' > "$P/g/generator-gc.log"
 printf '%s\n' '1000,,syscalls:sys_enter_epoll_wait,1,100' '0,,syscalls:sys_enter_epoll_pwait,1,100' '9000,,syscalls:sys_enter_epoll_pwait2,1,100' > "$P/g/generator-epoll.csv"
 printf '%s\n' '7:' 'OpenJDK 64-Bit Server VM version 25.0.4+7-LTS' 'JDK 25.0.4' '7:' '-XX:+UseG1GC -XX:MaxHeapSize=1073741824' > "$P/g/generator-jvm.txt"
-report() { printf '<html><script>window.__DATA__ = {"info":{"id":"0001","errors":[]},"$schema":"s","version":"0.30.0","commit":"abc","failures":[{"phase":"calibration","metric":"request","message":"blocked"},{"phase":"calibration","metric":"request","message":"blocked"}],"stats":[{"name":"calibration","total":{"summary":{"requestCount":6,"responseCount":6,"blockedTime":0,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":6,"status_3xx":0,"status_4xx":0,"status_5xx":0,"status_other":0}}}}},{"name":"test","total":{"summary":{"requestCount":60,"responseCount":60,"blockedTime":%s,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":%s,"status_3xx":0,"status_4xx":0,"status_5xx":%s,"status_other":0}}}}}]};</script></html>' "$@" > "$P/g/hyperfoil-report.html"; }
+report() { printf '<html><script>window.__DATA__ = {"info":{"id":"0001","errors":[]},"$schema":"s","version":"0.30.0","commit":"abc","failures":[{"phase":"calibration","metric":"request","message":"blocked"},{"phase":"calibration","metric":"request","message":"blocked"}],"stats":[{"name":"calibration","total":{"summary":{"startTime":1000,"endTime":7000,"requestCount":6,"responseCount":6,"blockedTime":0,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":6,"status_3xx":0,"status_4xx":0,"status_5xx":0,"status_other":0}}}}},{"name":"test","total":{"summary":{"startTime":7000,"endTime":17000,"requestCount":60,"responseCount":60,"blockedTime":%s,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":%s,"status_3xx":0,"status_4xx":0,"status_5xx":%s,"status_other":0}}}}}]};</script></html>' "$@" > "$P/g/hyperfoil-report.html"; }
 report 3000000 60 0
 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 > "$P/g/generator.json" || fail "generator health refused a clean report"
 jq -e '.generator == "hyperfoil" and .version == "0.30.0" and .commit == "abc" and .collector == "G1" and .cpu_cores == 1
   and .safepoints.count == 2 and .safepoints.total_ms == 2.5 and .safepoints.max_ms == 2 and .blocked_time_ms == 3
   and .epoll.used == "epoll_pwait2" and .epoll.calls_per_second.epoll_pwait2 == 900 and .epoll.calls_per_second.epoll_wait == 100 and (.jvm_flags | test("UseG1GC"))
-  and .requests == 60 and .failures == ["calibration: blocked"]' "$P/g/generator.json" >/dev/null || fail "generator health: $(cat "$P/g/generator.json")"
+  and .requests == 60 and .measured_seconds == 10 and .failures == ["calibration: blocked"]' "$P/g/generator.json" >/dev/null || fail "generator health: $(cat "$P/g/generator.json")"
+python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil-random 100 /dev/null 10 | jq -e '.generator == "hyperfoil-random" and .blocked_time_ms == 3' >/dev/null \
+  || fail "generator health of random starts"
 report 0 59 1
 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 >/dev/null 2>&1 && fail "generator health accepted a 5xx response"
 rm -rf "$P"

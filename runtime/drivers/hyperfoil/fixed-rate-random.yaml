@@ -1,0 +1,34 @@
+# The phases of Hyperfoil's wrk2 command (6 s calibration, then the test), with one difference: sessions
+# start at random, with exponentially distributed gaps (variance), not evenly spaced. Filled in by
+# scripts/run-transport-cost-diagnostic.sh --generator hyperfoil-random. Diagnostic only.
+name: fixed-rate-random
+threads: @THREADS@
+failurePolicy: CONTINUE
+http:
+  host: @HOST@
+  sharedConnections: @CONNECTIONS@
+ergonomics:
+  repeatCookies: false
+  userAgentFromSession: false
+phases:
+- calibration:
+    constantRate:
+      usersPerSec: @RATE@
+      variance: true
+      maxSessions: @CALIBRATION_SESSIONS@
+      duration: 6s
+      scenario: &request
+        maxRequests: 1
+        maxSequences: 1
+        initialSequences:
+        - request:
+          - httpRequest:
+              GET: @PATH@
+- test:
+    constantRate:
+      usersPerSec: @RATE@
+      variance: true
+      maxSessions: @TEST_SESSIONS@
+      duration: @SECONDS@s
+      startAfterStrict: calibration
+      scenario: *request

@@ -51,6 +51,26 @@ def delta(directory, name, fixed):
     return (t1 - t0) / 1e6, total, before, after
 
 
+def schedule_lag(generator, arrivals, health):
+    """The gate on the generator's schedule; the thresholds are the script's (see its header)."""
+    if not arrivals:
+        return {"gate": "not_measured", "reason": "no capture of arrivals"}
+    limit = {k: float(os.environ.get(f"BENCH_SCHEDULE_{k.upper()}", d))
+             for k, d in (("rate_error_max_pct", 0.5), ("deviation_max_ms", 5), ("blocked_max_ms_per_s", 1))}
+    random = generator.endswith("-random")
+    out = {"rate_error_pct": round(abs(arrivals["rate"] / arrivals["requested_rate"] - 1) * 100, 3),
+           # Random starts wander from an even schedule by design, so their deviation is no lag.
+           "deviation_ms": None if random else arrivals.get("schedule_deviation_ms"),
+           "blocked_ms_per_s": None, "thresholds": dict(limit)}
+    if random:
+        out["thresholds"]["rate_error_max_pct"] = round(limit["rate_error_max_pct"] + 300 / arrivals["packets"] ** 0.5, 3)
+    if health and health.get("measured_seconds"):
+        out["blocked_ms_per_s"] = round(health["blocked_time_ms"] / health["measured_seconds"], 4)
+    failed = [k for k, v in (("rate_error_pct", "rate_error_max_pct"), ("deviation_ms", "deviation_max_ms"),
+                             ("blocked_ms_per_s", "blocked_max_ms_per_s")) if out[k] is not None and out[k] > out["thresholds"][v]]
+    return {**out, "failed": failed, "gate": "fail" if failed else "pass"}
+
+
 def per_request(total, requests):
     r = {k: round(v / requests, 4) for k, v in total.items()}
     return {"segments_sent": r["segs_out"], "segments_received": r["segs_in"],
@@ -166,10 +186,15 @@ def trial(directory, request_bytes, rate, clk_tck):
         path = os.path.join(directory, name)
         if os.path.exists(path) and os.path.getsize(path):
             counters[key] = json.load(open(path))
+    counters["schedule_lag"] = schedule_lag(meta.get("generator", "wrk2"), counters.get("arrivals"), counters.get("generator_health"))
+    handoffs = os.path.join(directory, "handoffs.json")
+    if os.path.exists(handoffs) and os.path.getsize(handoffs):
+        counters["handoffs"] = json.load(open(handoffs))
     if "arrivals" in counters:
         a = counters["arrivals"]
         counters["arrivals"] = {
             "seconds": a["seconds"], "rate": a["rate"], "dropped_by_kernel": a["dropped_by_kernel"],
+            "connections_seen": a["connections_seen"], "schedule_deviation_ms": a.get("schedule_deviation_ms"),
             "dispersion_per_1ms": a["per_1ms"]["dispersion"], "dispersion_per_100us": a["per_100us"]["dispersion"],
             "share_of_gaps_up_to_20us": a["share_of_gaps_up_to_20us"], "gap_us": a["gap_us"], "gap_share": a["gap_share"],
             "p99_per_1ms": a["per_1ms"]["p99"], "empty_100us_share": a["per_100us"]["empty_share"]}
@@ -179,7 +204,10 @@ def trial(directory, request_bytes, rate, clk_tck):
         "window_us": [window0, window0 + round(seconds * 1e6)], "requested_rate": rate, "achieved_rate": round(achieved, 1),
         "window_seconds": round(seconds, 3), "requests": requests,
         "syscall_window_seconds": round(elapsed, 3),
-        "client_connections": len(after), "db_connections": [len(db_before), len(db_after)] if db else None,
+        "client_connections": len(after),
+        # Connections that carried at least one request in the CPU window.
+        "client_connections_used": sum(1 for c, row in after.items() if row["bytes_received"] > before.get(c, {}).get("bytes_received", 0)),
+        "db_connections": [len(db_before), len(db_after)] if db else None,
         "client_side_per_request": per_request(http, requests),
         "database_side_per_request": per_request(db, requests) if db else None,
         "syscalls_per_request": calls_per_request(total, calls, traced),
@@ -221,7 +249,7 @@ def vhost(directory, samples):
 
 
 def series(directory):
-    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us"]
+    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us,connections_used,schedule_lag_gate"]
     samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
     if not samples:
         sys.exit("ERROR: no sample")
@@ -232,7 +260,8 @@ def series(directory):
             t["cpu_us_per_request"]["system"], *(calls["by_name"].get(n, 0) for n in ("futex", "epoll_wait", "epoll_ctl")),
             calls["total"], t["target_cpus"]["steal_pct"], *(t.get("thread_counters", {}).get(n + "_per_request", "")
                                                             for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""),
-            t.get("generator", ""), *(t.get("arrivals", {}).get(n, "") for n in ("dispersion_per_1ms", "share_of_gaps_up_to_20us")))))
+            t.get("generator", ""), *(t.get("arrivals", {}).get(n, "") for n in ("dispersion_per_1ms", "share_of_gaps_up_to_20us")),
+            t.get("client_connections_used", ""), t.get("schedule_lag", {}).get("gate", ""))))
     open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 

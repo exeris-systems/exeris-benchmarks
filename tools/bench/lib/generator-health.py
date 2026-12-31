@@ -37,7 +37,7 @@ if os.path.exists(path("generator-epoll.csv")):
     busiest = max(calls, key=calls.get) if calls and max(calls.values()) else None
     out["epoll"] = {"calls_per_second": {k: round(v / seconds) if seconds else v for k, v in calls.items()}, "used": busiest}
 
-if generator == "hyperfoil":
+if generator.startswith("hyperfoil"):
     text = open(path("hyperfoil-report.html")).read()
     report, _ = json.JSONDecoder().raw_decode(text[re.search(r"window\.__DATA__\s*=\s*", text).end():])
     out["version"], out["commit"] = report["version"], report.get("commit")
@@ -46,6 +46,7 @@ if generator == "hyperfoil":
     bad = sum(s["connectionErrors"] + s["requestTimeouts"] + s["internalErrors"] + s["invalid"]
               + sum(http(s)[k] for k in ("status_3xx", "status_4xx", "status_5xx", "status_other")) for s in tests)
     out["requests"] = sum(s["requestCount"] for s in tests)
+    out["measured_seconds"] = round(sum(s["endTime"] - s["startTime"] for s in tests) / 1e3, 3)
     # Time sessions waited for a free connection: the generator was behind its own schedule.
     out["blocked_time_ms"] = round(sum(s["blockedTime"] for s in tests) / 1e6, 3)
     out["failures"] = sorted({f"{f['phase']}: {f['message']}" for f in report["failures"]})

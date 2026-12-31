@@ -333,9 +333,22 @@ run on guests on two other hosts, joined by 1 Gbit/s on the bridge the guests us
 different hypervisor kernels. Creating those guests is an arrangement with the laboratory, outside
 these scripts.
 
-1. Provision the two new guests as in section 1, at the same commit and checkout path. The thread
-   layout script knows the three guests on `pve3` only: the campaign checks `exb-sut` alone on this
-   topology, and the helper threads of the two new guests need the same treatment on their hosts.
+1. Create the two new guests, each on its host, and pin them after every start. The database guest
+   assumes a host with the CPU layout of `pve3`; the load-driver guest a 48-thread host whose
+   siblings are CPU n and n+24. Each script refuses another layout.
+
+   ```bash
+   ssh root@<second host> "GUEST_SET=lan-db bash -s -- '$(cat ~/.ssh/id_ed25519.pub)'" < scripts/pve-create-loopback-guest.sh
+   ssh root@<third host> "GUEST_SET=lan-loadgen bash -s -- '$(cat ~/.ssh/id_ed25519.pub)'" < scripts/pve-create-loopback-guest.sh
+   ssh root@<second host> 'PVE_THREAD_LAYOUT=lan-db bash -s -- apply' < scripts/pve-thread-layout.sh
+   ssh root@<third host> 'PVE_THREAD_LAYOUT=lan-loadgen bash -s -- apply' < scripts/pve-thread-layout.sh
+   ```
+
+   These two guests are pinned one vCPU to one host CPU; `exb-db` and `exb-gen` on `pve3` are confined
+   to a set. Say so in the host-facts file. Provision them as in section 1, at the same commit and
+   checkout path. The campaign checks the thread layout of `exb-sut` alone on this topology. Run
+   `scripts/guest-cpu-parity.sh` in each new guest and keep the output with the campaign: the hosts
+   have different processors.
 2. Write a second roles file, `$HOME/role-hosts-lan.env`, naming them, with the same `exb-sut`.
 3. Copy `runtime/env/lab-pve-vm-amd64.three-host-lan-1g.host-facts.example.json` to
    `$HOME/host-facts-lan.json` and fill in all three hosts, each with its own kernel.
@@ -408,7 +421,19 @@ One guest on the second host carries all three roles. The placement and its CPU 
      "timeout 12h bash /run/exb-layout.sh guests > /run/exb-guests.txt"' < scripts/pve-thread-layout.sh
    ```
 
-5. **Diagnostic**: `scripts/run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost`.
+5. **Diagnostic**: `scripts/run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost`. The
+   script header lists the options. Beyond the rounds of two servers it has: one process sampled under
+   one uninterrupted load (`--samples`), the same with a new `wrk2` process and so new connections for
+   every window (`--reconnect 1`), JIT compilations and deoptimisations of that process (`--jfr 1`), and
+   a CPU profile of user code after the window (`--profile S`, compared between two servers with
+   `tools/bench/lib/cpu-profile.py`). Every output is `non_eligible`.
+
+   With `--jfr 1` give `--jfr-off <file>` naming the server's own JFR event types: a server commits
+   them to any running recording, which fills the recording and adds CPU per request. The run fails
+   when an event it did not ask for was recorded more than once a second.
+
+   `--profile` needs async-profiler unpacked in the guest (`ASYNC_PROFILER=<its directory>`) and
+   `kernel.perf_event_paranoid` at 2 or lower for the run; set it back afterwards.
 6. **Arm H**, light and heavy (`fixed_contract_lab_loopback_h1_v1`):
 
    ```bash
@@ -422,6 +447,15 @@ One guest on the second host carries all three roles. The placement and its CPU 
 
 ## 8. Reading and reporting
 
+Every trial records each target thread's voluntary and involuntary context switches, read from `/proc`
+at both ends of the measurement window (`thread-counters.json`). No tracing is involved.
+
+`BENCH_SYSCALL_WINDOW_SECONDS=N` on the campaign adds, after a measurement and everything collected
+for it, a load of its own of N seconds under which `perf` counts the target's system calls. Tracing
+slows a saturated server, so the requests of that window are counted from the bytes the server
+received inside it, not from the driver's rate. The measurement window is the same with and without
+it; `entry-conditions.txt` records the setting. Change it between legs only.
+
 On `exb-gen` (the script needs `python3`):
 
 ```bash
@@ -430,7 +464,7 @@ scripts/summarize-kernel-version-axis.sh $AXIS/<name>
 
 The header reads "within-profile leg deltas, exploratory campaign, not a published claim". Per leg it
 prints throughput per run order and pooled, the order effect, CPU per request and RSS with their
-differences, and each arm's highest steal, harness share of the SUT CPU and load-generator CPU, from `comparison_eligible` steps only.
+differences, user and system CPU per request over the first and the last third of each window, and each arm's highest steal, harness share of the SUT CPU and load-generator CPU, from `comparison_eligible` steps only.
 A leg whose eligible steps cover one order only, or more than one benchmark commit, gets no
 difference: keep all three checkouts on one commit for every step of a leg. Excluded steps are listed with
 their rejection codes; debug-contract and single-arm steps are printed as levels per arm; unusable

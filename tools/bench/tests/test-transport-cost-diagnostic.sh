@@ -150,6 +150,17 @@ jq -e '.futex_per_request == {all: 3, wait: 1, wake: 2} and .threads[0] == {thre
   || fail "hand-offs: $(cat "$P/h.json")"
 sed -i '$d' "$P/futex.csv"
 python3 tools/bench/lib/handoffs.py "$P/futex.csv" 2 "$P/wakeups" 2 "$P/names" 7 100 >/dev/null 2>&1 && fail "hand-offs accepted a thread with two of three counts"
+# Wake-up stacks: 300 wake-ups in 2 s at 100 requests a second, kernel frames left out, Java names shortened.
+{ for i in $(seq 200); do printf '%s\n' "worker-1  8 comm=worker-2 pid=9 prio=120 target_cpu=001" "    ffffffff8112ab30 try_to_wake_up" "        7f00aa001234 __futex_wake+0x12" \
+    "        7f00bb000010 void sun.nio.ch.Poller.wakeup(int)" "        7f00bb000020 [unknown]" ""; done
+  for i in $(seq 100); do printf '%s\n' "selector  10 comm=postgres pid=70 prio=120 target_cpu=004" "    ffffffff8112ab30 try_to_wake_up" ""; done; } > "$P/stacks"
+python3 tools/bench/lib/wake-stacks.py "$P/stacks" "$P/names" 2 100 > "$P/w.json" || fail "wake-up stacks refused"
+jq -e '.pairs[0] == {from: "worker-#", to: "worker-#", per_request: 1, wakeups: 200, with_java_or_native_frames: 1,
+    stacks: [{share: 1, frames: ["__futex_wake", "sun.nio.ch.Poller.wakeup"]}]}
+  and (.pairs[1] | .from == "selector" and .to == "outside: postgres" and .per_request == 0.5 and .with_java_or_native_frames == 0)' "$P/w.json" >/dev/null \
+  || fail "wake-up stacks: $(cat "$P/w.json")"
+: > "$P/stacks"
+python3 tools/bench/lib/wake-stacks.py "$P/stacks" "$P/names" 2 100 >/dev/null 2>&1 && fail "wake-up stacks accepted an empty recording"
 # Generator health: 3000 ticks of CPU over a 30 s window on 100 ticks a second is one core; two safepoints inside it.
 mkdir "$P/g"
 printf 'at 1000000000\n%s\n' "7 (java) S 1 1 1 0 -1 0 0 0 0 0 1000 500 0 0 20 0 30 0 1 1 1" > "$P/g/generator-stat-start"

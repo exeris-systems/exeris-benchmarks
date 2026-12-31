@@ -55,6 +55,9 @@
 #          --handoffs S  (0) after the capture of a trial or of each --reconnect sample: S seconds of futex calls
 #                        per thread (all, waits, wakes) and 2 s of every wake-up in the guest (sched:sched_waking),
 #                        kept as wake-ups per request between named threads (handoffs.json)
+#          --wake-stacks S  (0) after that: S seconds of the stacks the server's threads wake other threads from
+#                        (wake-stacks.json). The server must run with -XX:+PreserveFramePointer, which
+#                        EXERIS_JAVA_OPTS or QUARKUS_JAVA_OPTS adds; such a process is not a cost measurement.
 #          --threads N --connections N  for wrk2, in place of the contract's; recorded in trial.json
 #          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
 #                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
@@ -84,11 +87,11 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 SERVERS_GIVEN=0 ROUNDS_GIVEN=0
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 WAKE_STACKS=0 SERVERS_GIVEN=0 ROUNDS_GIVEN=0
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
-    --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ROUNDS_GIVEN=1 ;; --handoffs) HANDOFFS="$2" ;;
+    --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ROUNDS_GIVEN=1 ;; --handoffs) HANDOFFS="$2" ;; --wake-stacks) WAKE_STACKS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
     --servers) SERVERS="$2" SERVERS_GIVEN=1 ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
@@ -125,8 +128,8 @@ export JDK25_HOME JAVA_HOME="$JDK25_HOME"
 contract() { jq -r --arg c "$CONTRACT" ".fixed_contracts[\$c].$1" scenarios/entity-read-by-id/scenario.json; }
 ENDPOINT="$(contract endpoint)"; URL_PATH="${ENDPOINT#GET }"
 THREADS="$(contract threads)" CONNECTIONS="$(contract connections)"
-[[ "$CAPTURE" =~ ^[0-9]+$ && "$HANDOFFS" =~ ^[0-9]+$ && "${THREADS_OPT:-1}" =~ ^[1-9][0-9]*$ && "${CONNECTIONS_OPT:-1}" =~ ^[1-9][0-9]*$ ]] \
-  || die "--capture, --handoffs, --threads and --connections take whole numbers"
+[[ "$CAPTURE" =~ ^[0-9]+$ && "$HANDOFFS" =~ ^[0-9]+$ && "$WAKE_STACKS" =~ ^[0-9]+$ && "${THREADS_OPT:-1}" =~ ^[1-9][0-9]*$ && "${CONNECTIONS_OPT:-1}" =~ ^[1-9][0-9]*$ ]] \
+  || die "--capture, --handoffs, --wake-stacks, --threads and --connections take whole numbers"
 THREADS="${THREADS_OPT:-$THREADS}" CONNECTIONS="${CONNECTIONS_OPT:-$CONNECTIONS}"
 
 declare -A PORT=([exeris-0.11.0]=9023 [exeris-0.12.0]=9029 [exeris-0.13.2]=9030 [quarkus-tuned]=9003)
@@ -163,7 +166,7 @@ for g in "${GENERATORS[@]}"; do
     *) die "--generator is a list of wrk2, hyperfoil and hyperfoil-random" ;;
   esac
 done
-(( HANDOFFS == 0 )) || [[ -z "$DRIVER_HOST" ]] || die "--handoffs runs in the single guest"
+(( HANDOFFS + WAKE_STACKS == 0 )) || [[ -z "$DRIVER_HOST" ]] || die "--handoffs and --wake-stacks run in the single guest"
 if [[ "$CPU_PROFILE" != 0 ]]; then
   [[ "$CPU_PROFILE" =~ ^[0-9]+$ && "$SAMPLES" == 0 ]] || die "--profile takes whole seconds and excludes --samples"
   [[ -x "${ASYNC_PROFILER:-}/bin/asprof" ]] || die "--profile needs ASYNC_PROFILER, the directory of async-profiler"
@@ -264,6 +267,8 @@ trial() {  # <server> <number>
   for _ in {1..60}; do body="$(curl -fsS "$url" 2>/dev/null)" && break; sleep 1; done
   [[ -n "${body:-}" ]] || die "$server does not answer $url"
   [[ "$(taskset -cp "$PID")" == *": $SUT" ]] || die "$server is not on CPUs $SUT"
+  (( WAKE_STACKS == 0 )) || grep -qa -e '-XX:+PreserveFramePointer' "/proc/$PID/cmdline" \
+    || die "--wake-stacks needs $server started with -XX:+PreserveFramePointer"
   jq -n --arg server "$server" --argjson trial "$2" --arg endpoint "$ENDPOINT" --arg topology "$TOPOLOGY" \
     --arg profile "$PROFILE" --arg contract "$CONTRACT" --arg body "$(sha256sum <<<"$body" | cut -d' ' -f1)" \
     --arg jar "$(sha256sum "${JAR[$server]}" | cut -d' ' -f1)" --arg sut "$SUT" --arg db "$DB" --arg driver "$DRIVER" \
@@ -339,6 +344,20 @@ trial() {  # <server> <number>
       || die "no hand-offs, see $1/handoffs.log"
     rm -f "$1/wakeups.txt" "$1/handoff-threads"
   }
+  # The stacks a thread of the server wakes another thread from; the JVM writes the names of its compiled code first.
+  wake_stacks() {  # <dir>
+    (( WAKE_STACKS > 0 )) || return 0
+    "$JDK25_HOME/bin/jcmd" "$PID" Compiler.perfmap > "$1/wake-stacks.log" 2>&1 && sudo -n chown root "/tmp/perf-$PID.map" \
+      || die "no map of compiled code, see $1/wake-stacks.log"
+    bench_thread_counters "$PID" "$1/wake-threads"
+    sudo -n perf record -q -g -p "$PID" -e sched:sched_waking -o /tmp/exeris-wake-stacks.data -- sleep "$WAKE_STACKS" 2>> "$1/wake-stacks.log" \
+      || die "no wake-up stacks, see $1/wake-stacks.log"
+    sudo -n perf script -i /tmp/exeris-wake-stacks.data -F comm,tid,trace,ip,sym 2>> "$1/wake-stacks.log" > "$1/wake-stacks.txt"
+    sudo -n rm -f /tmp/exeris-wake-stacks.data "/tmp/perf-$PID.map"
+    python3 tools/bench/lib/wake-stacks.py "$1/wake-stacks.txt" "$1/wake-threads" "$WAKE_STACKS" "$RATE" > "$1/wake-stacks.json" \
+      || die "no wake-up stacks, see $1/wake-stacks.log"
+    rm -f "$1/wake-stacks.txt" "$1/wake-threads"
+  }
   generator_done() {  # <generator> <dir> <log>: after the generator has ended
     local run
     if [[ "$1" == hyperfoil* ]]; then
@@ -373,7 +392,7 @@ trial() {  # <server> <number>
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"
   gen="$FIRST_GENERATOR"
-  local after=$((WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0) + (CAPTURE > 0 ? CAPTURE + 3 : 0) + (HANDOFFS > 0 ? HANDOFFS + 8 : 0))) load request_bytes i at one
+  local after=$((WINDOW + SYSCALL_WINDOW + 5 + (CPU_PROFILE > 0 ? CPU_PROFILE + 10 : 0) + (CAPTURE > 0 ? CAPTURE + 3 : 0) + (HANDOFFS > 0 ? HANDOFFS + 8 : 0) + (WAKE_STACKS > 0 ? WAKE_STACKS + 12 : 0))) load request_bytes i at one
   request_bytes="$(request_bytes "$gen")"
   if (( RECONNECT )); then
     for ((i = 1; i <= SAMPLES; i++)); do
@@ -388,7 +407,7 @@ trial() {  # <server> <number>
       rm -f "$one/db-start.ss" "$one/db-end.ss"
       bench_count_syscalls "$PID" "$one" "$SYSCALL_WINDOW" "$EVENTS"
       capture "$gen" "$one"
-      handoffs "$one"
+      handoffs "$one"; wake_stacks "$one"
       wait "$DRIVER_PID" || die "the generator failed, see $one/wrk2.log"
       DRIVER_PID=""
       generator_done "$gen" "$one" "$one/wrk2.log"
@@ -437,7 +456,7 @@ trial() {  # <server> <number>
     -f "$(realpath "$dir")/user.collapsed" "$PID" > "$dir/asprof.log" 2>&1 || die "no CPU profile, see $dir/asprof.log"
   bench_count_syscalls "$PID" "$dir" "$SYSCALL_WINDOW" "$EVENTS"
   capture "$gen" "$dir"
-  handoffs "$dir"
+  handoffs "$dir"; wake_stacks "$dir"
   wait "$DRIVER_PID" || die "the generator failed, see $dir/wrk2.log"
   DRIVER_PID=""
   generator_done "$gen" "$dir" "$dir/wrk2.log"

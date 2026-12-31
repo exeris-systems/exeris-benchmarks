@@ -160,8 +160,8 @@ printf '%s\n' '[999000ms] Safepoint "G1CollectForAllocation", Time since last: 1
 echo '[998000ms] Using G1' > "$P/g/generator-gc.log"
 printf '%s\n' '1000,,syscalls:sys_enter_epoll_wait,1,100' '0,,syscalls:sys_enter_epoll_pwait,1,100' '9000,,syscalls:sys_enter_epoll_pwait2,1,100' > "$P/g/generator-epoll.csv"
 printf '%s\n' '7:' 'OpenJDK 64-Bit Server VM version 25.0.4+7-LTS' 'JDK 25.0.4' '7:' '-XX:+UseG1GC -XX:MaxHeapSize=1073741824' > "$P/g/generator-jvm.txt"
-report() { printf '<html><script>window.__DATA__ = {"info":{"id":"0001","errors":[]},"$schema":"s","version":"0.30.0","commit":"abc","failures":[{"phase":"calibration","metric":"request","message":"blocked"},{"phase":"calibration","metric":"request","message":"blocked"}],"stats":[{"name":"calibration","total":{"summary":{"startTime":1000,"endTime":7000,"requestCount":6,"responseCount":6,"blockedTime":0,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":6,"status_3xx":0,"status_4xx":0,"status_5xx":0,"status_other":0}}}}},{"name":"test","total":{"summary":{"startTime":7000,"endTime":17000,"requestCount":60,"responseCount":60,"blockedTime":%s,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":%s,"status_3xx":0,"status_4xx":0,"status_5xx":%s,"status_other":0}}}}}]};</script></html>' "$@" > "$P/g/hyperfoil-report.html"; }
-report 3000000 60 0
+report() { printf '<html><script>window.__DATA__ = {"info":{"id":"0001","errors":[]},"$schema":"s","version":"0.30.0","commit":"abc","failures":[{"phase":"calibration","metric":"request","message":"blocked"},{"phase":"calibration","metric":"request","message":"blocked"}],"stats":[{"name":"calibration","total":{"summary":{"startTime":1000,"endTime":7000,"requestCount":6,"responseCount":6,"blockedTime":0,"connectionErrors":0,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":6,"status_3xx":0,"status_4xx":0,"status_5xx":0,"status_other":0}}}}},{"name":"test","total":{"summary":{"startTime":7000,"endTime":17000,"requestCount":60,"responseCount":60,"blockedTime":%s,"connectionErrors":%s,"requestTimeouts":0,"internalErrors":0,"invalid":0,"extensions":{"http":{"status_2xx":%s,"status_3xx":0,"status_4xx":0,"status_5xx":%s,"status_other":0}}}}}]};</script></html>' "$@" > "$P/g/hyperfoil-report.html"; }
+report 3000000 0 60 0
 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 > "$P/g/generator.json" || fail "generator health refused a clean report"
 jq -e '.generator == "hyperfoil" and .version == "0.30.0" and .commit == "abc" and .collector == "G1" and .cpu_cores == 1
   and .safepoints.count == 2 and .safepoints.total_ms == 2.5 and .safepoints.max_ms == 2 and .blocked_time_ms == 3
@@ -169,7 +169,13 @@ jq -e '.generator == "hyperfoil" and .version == "0.30.0" and .commit == "abc" a
   and .requests == 60 and .measured_seconds == 10 and .failures == ["calibration: blocked"]' "$P/g/generator.json" >/dev/null || fail "generator health: $(cat "$P/g/generator.json")"
 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil-random 100 /dev/null 10 | jq -e '.generator == "hyperfoil-random" and .blocked_time_ms == 3' >/dev/null \
   || fail "generator health of random starts"
-report 0 59 1
+report 0 0 59 1
 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 >/dev/null 2>&1 && fail "generator health accepted a 5xx response"
+report 0 2 58 0
+python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 >/dev/null 2>&1 && fail "generator health accepted connection errors"
+BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX=2 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 \
+  | jq -e '.connection_errors == 2 and .connection_errors_allowed == 2' >/dev/null || fail "the stated allowance of connection errors"
+BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX=1 python3 tools/bench/lib/generator-health.py "$P/g" hyperfoil 100 /dev/null 10 >/dev/null 2>&1 \
+  && fail "generator health accepted more connection errors than allowed"
 rm -rf "$P"
 echo "PASS: transport-cost diagnostic"

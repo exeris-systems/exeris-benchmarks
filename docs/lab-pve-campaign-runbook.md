@@ -460,7 +460,11 @@ One guest on the second host carries all three roles. The placement and its CPU 
    new ones, and the busy ones go idle in turn. The counters of a closed connection are gone, so in such
    a window requests are counted from Hyperfoil's own count over its test phase, as a rate
    (`requests_from`, `client_connections_replaced`). Under `wrk2` a connection that changes inside a
-   window stays an error.
+   window stays an error. The server can also close a connection at the moment Hyperfoil takes it from
+   its pool, which Hyperfoil reports as a connection error; `BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX`
+   (0 by default) allows a stated number of those a run, and each window records how many it saw.
+   Hyperfoil's default collector (G1) pauses it for about 30 ms several times a minute, which fails the
+   schedule-lag gate below; `BENCH_HYPERFOIL_JVM_OPTS=-XX:+UseZGC` removes the pauses.
 
    **Schedule-lag gate.** A window is marked `fail` and the run ends with status 1 when the captured
    rate is more than 0.5 % from the requested one (for random arrivals widened by three standard errors

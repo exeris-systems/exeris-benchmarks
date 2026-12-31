@@ -42,6 +42,8 @@
 #                        Every window records the generator's CPU time and epoll calls, for Hyperfoil also
 #                        version, JVM flags, collector, safepoint pauses and blocked time (generator.json).
 #                        BENCH_HYPERFOIL_JVM_OPTS adds JVM options to Hyperfoil (none by default).
+#                        BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX (0) allows that many connection errors a
+#                        Hyperfoil run: a server that closes idle connections can close one as it is taken.
 #                        When the server closes idle connections, Hyperfoil's pool replaces them inside a
 #                        window; requests are then counted from Hyperfoil's own count, as a rate (requests_from)
 #          Schedule-lag gate, every window with a capture (schedule_lag in diagnostic.json, a column of series.csv):

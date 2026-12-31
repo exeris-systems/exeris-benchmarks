@@ -4,6 +4,8 @@
 Reads what the diagnostic left in <dir> for one window: generator-stat-start/end (/proc/<pid>/stat with
 a time line), generator-epoll.csv (perf stat), and for Hyperfoil its report, JVM logs and jcmd output.
 Prints one JSON object. Exits 1 when Hyperfoil's report shows an error or a response that is not 2xx.
+Connection errors alone are allowed up to BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX a run (0 by default): a
+server that closes idle connections can close one as Hyperfoil takes it from its pool.
 Hyperfoil's own failures (a phase in which sessions waited for a free connection) are recorded per
 phase, not refused: they are the schedule lag this file reports. Diagnostic only.
 """
@@ -43,7 +45,9 @@ if generator.startswith("hyperfoil"):
     out["version"], out["commit"] = report["version"], report.get("commit")
     tests = [s["total"]["summary"] for s in report["stats"] if s["name"] != "calibration"]
     http = lambda s: s["extensions"]["http"]
-    bad = sum(s["connectionErrors"] + s["requestTimeouts"] + s["internalErrors"] + s["invalid"]
+    out["connection_errors"] = sum(s["connectionErrors"] for s in tests)
+    out["connection_errors_allowed"] = int(os.environ.get("BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX", 0))
+    bad = max(0, out["connection_errors"] - out["connection_errors_allowed"]) + sum(s["requestTimeouts"] + s["internalErrors"] + s["invalid"]
               + sum(http(s)[k] for k in ("status_3xx", "status_4xx", "status_5xx", "status_other")) for s in tests)
     out["requests"] = sum(s["requestCount"] for s in tests)
     out["measured_seconds"] = round(sum(s["endTime"] - s["startTime"] for s in tests) / 1e3, 3)

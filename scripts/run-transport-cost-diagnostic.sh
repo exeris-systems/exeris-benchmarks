@@ -30,6 +30,9 @@
 #          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
 #                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
 #          --jfr 1       with --samples: JIT compilations and deoptimisations from the start (jit.jfr)
+#          --jfr-off FILE  with --jfr: event names, one a line, to switch off. A server's own events are on
+#                        by default in any recording; jfr-summary.txt lists what was recorded, and the run
+#                        fails when an event it did not ask for was recorded more than once a second
 #          --futex-above X --tries N  with --samples: go on only with a process whose first sample shows more
 #                        than X futex calls per request; otherwise start another, at most N
 #          --servers LIST  in place of "exeris-0.13.2 quarkus-tuned"; one round runs the list once, every
@@ -50,14 +53,14 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
     --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
-    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --profile) CPU_PROFILE="$2" ;;
+    --servers) SERVERS="$2" ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
     --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
     *) die "unknown option $1" ;;
   esac
@@ -113,6 +116,7 @@ if [[ "$CPU_PROFILE" != 0 ]]; then
   (( $(cat /proc/sys/kernel/perf_event_paranoid) <= 2 )) || die "--profile needs kernel.perf_event_paranoid of 2 or less"
 fi
 [[ -z "$PIN" || -r "$PIN" ]] || die "cannot read $PIN"
+[[ -z "$JFR_OFF" || ( "$JFR" == 1 && -r "$JFR_OFF" ) ]] || die "--jfr-off needs --jfr 1 and a readable file"
 
 EVENTS="$(bench_syscall_events)"
 
@@ -166,6 +170,9 @@ finish_series() {  # <trial dir> <request bytes>
   local one
   if [[ "$JFR" == 1 ]]; then
     "$JDK25_HOME/bin/jcmd" "$PID" JFR.stop name=jit "filename=$(realpath "$1")/jit.jfr" > "$1/jfr-stop.log" || die "no JFR recording"
+    "$JDK25_HOME/bin/jfr" summary "$1/jit.jfr" > "$1/jfr-summary.txt"
+    awk -v s="$SECONDS" '$1 ~ /\./ && $1 !~ /^jdk\.(Compilation|Deoptimization|Metadata|Checkpoint)$/ && $2 > s { print; bad = 1 } END { exit bad }' \
+      "$1/jfr-summary.txt" || die "the recording holds events that were not asked for (above): name them in --jfr-off"
   fi
   stop_trial
   for one in "$1"/samples/*; do
@@ -216,6 +223,7 @@ trial() {  # <server> <number>
     printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><configuration version="2.0">' \
       '<event name="jdk.Compilation"><setting name="enabled">true</setting><setting name="threshold">0 ms</setting></event>' \
       '<event name="jdk.Deoptimization"><setting name="enabled">true</setting><setting name="stackTrace">true</setting></event>' \
+      $([[ -z "$JFR_OFF" ]] || sed -E '/^[[:alnum:]_.$]+$/!d; s|.*|<event name="&"><setting name="enabled">false</setting></event>|' "$JFR_OFF") \
       '</configuration>' > "$dir/jit.jfc"
     "$JDK25_HOME/bin/jcmd" "$PID" JFR.start name=jit "settings=$(realpath "$dir")/jit.jfc" > "$dir/jfr-start.log" || die "JFR did not start"
   fi

@@ -58,6 +58,8 @@
 #          --wake-stacks S  (0) after that: S seconds of the stacks the server's threads wake other threads from
 #                        (wake-stacks.json). The server must run with -XX:+PreserveFramePointer, which
 #                        EXERIS_JAVA_OPTS or QUARKUS_JAVA_OPTS adds; such a process is not a cost measurement.
+#          --path P      request P in place of the contract's endpoint, for an endpoint that reads no database;
+#                        recorded as the endpoint of every window
 #          --threads N --connections N  for wrk2, in place of the contract's; recorded in trial.json
 #          --profile S   without --samples: after the window, S seconds of CPU profile of user code alone,
 #                        <trial>/user.collapsed (ASYNC_PROFILER = its directory); compare with cpu-profile.py
@@ -87,11 +89,11 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 WAKE_STACKS=0 SERVERS_GIVEN=0 ROUNDS_GIVEN=0
+MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 WAKE_STACKS=0 PATH_OPT="" SERVERS_GIVEN=0 ROUNDS_GIVEN=0
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
-    --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ROUNDS_GIVEN=1 ;; --handoffs) HANDOFFS="$2" ;; --wake-stacks) WAKE_STACKS="$2" ;;
+    --diagnostic-mode) MODE="$2" ;; --rate) RATE="$2" ;; --rounds) ROUNDS="$2" ROUNDS_GIVEN=1 ;; --handoffs) HANDOFFS="$2" ;; --wake-stacks) WAKE_STACKS="$2" ;; --path) PATH_OPT="$2" ;;
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
     --servers) SERVERS="$2" SERVERS_GIVEN=1 ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
@@ -127,6 +129,8 @@ sudo -n true 2>/dev/null || die "sudo asks for a password"
 export JDK25_HOME JAVA_HOME="$JDK25_HOME"
 contract() { jq -r --arg c "$CONTRACT" ".fixed_contracts[\$c].$1" scenarios/entity-read-by-id/scenario.json; }
 ENDPOINT="$(contract endpoint)"; URL_PATH="${ENDPOINT#GET }"
+[[ -z "$PATH_OPT" || "$PATH_OPT" == /* ]] || die "--path starts with /"
+[[ -z "$PATH_OPT" ]] || { URL_PATH="$PATH_OPT"; ENDPOINT="GET $PATH_OPT"; }
 THREADS="$(contract threads)" CONNECTIONS="$(contract connections)"
 [[ "$CAPTURE" =~ ^[0-9]+$ && "$HANDOFFS" =~ ^[0-9]+$ && "$WAKE_STACKS" =~ ^[0-9]+$ && "${THREADS_OPT:-1}" =~ ^[1-9][0-9]*$ && "${CONNECTIONS_OPT:-1}" =~ ^[1-9][0-9]*$ ]] \
   || die "--capture, --handoffs, --wake-stacks, --threads and --connections take whole numbers"
@@ -350,13 +354,17 @@ trial() {  # <server> <number>
     "$JDK25_HOME/bin/jcmd" "$PID" Compiler.perfmap > "$1/wake-stacks.log" 2>&1 && sudo -n chown root "/tmp/perf-$PID.map" \
       || die "no map of compiled code, see $1/wake-stacks.log"
     bench_thread_counters "$PID" "$1/wake-threads"
+    # Every system call of the server over the same seconds says what a woken thread did before it parked again.
+    sudo -n perf record -q -p "$PID" -e raw_syscalls:sys_enter -o /tmp/exeris-wake-syscalls.data -- sleep "$WAKE_STACKS" 2>> "$1/wake-stacks.log" &
     sudo -n perf record -q -g -p "$PID" -e sched:sched_waking -o /tmp/exeris-wake-stacks.data -- sleep "$WAKE_STACKS" 2>> "$1/wake-stacks.log" \
       || die "no wake-up stacks, see $1/wake-stacks.log"
-    sudo -n perf script -i /tmp/exeris-wake-stacks.data -F comm,tid,trace,ip,sym 2>> "$1/wake-stacks.log" > "$1/wake-stacks.txt"
-    sudo -n rm -f /tmp/exeris-wake-stacks.data "/tmp/perf-$PID.map"
-    python3 tools/bench/lib/wake-stacks.py "$1/wake-stacks.txt" "$1/wake-threads" "$WAKE_STACKS" "$RATE" > "$1/wake-stacks.json" \
+    wait $! || die "no system calls beside the wake-up stacks, see $1/wake-stacks.log"
+    sudo -n perf script --ns -i /tmp/exeris-wake-stacks.data -F comm,tid,time,trace,ip,sym 2>> "$1/wake-stacks.log" > "$1/wake-stacks.txt"
+    sudo -n perf script --ns -i /tmp/exeris-wake-syscalls.data -F tid,time,trace 2>> "$1/wake-stacks.log" > "$1/wake-syscalls.txt"
+    sudo -n rm -f /tmp/exeris-wake-stacks.data /tmp/exeris-wake-syscalls.data "/tmp/perf-$PID.map"
+    python3 tools/bench/lib/wake-stacks.py "$1/wake-stacks.txt" "$1/wake-threads" "$WAKE_STACKS" "$RATE" "$1/wake-syscalls.txt" > "$1/wake-stacks.json" \
       || die "no wake-up stacks, see $1/wake-stacks.log"
-    rm -f "$1/wake-stacks.txt" "$1/wake-threads"
+    rm -f "$1/wake-stacks.txt" "$1/wake-syscalls.txt" "$1/wake-threads"
   }
   generator_done() {  # <generator> <dir> <log>: after the generator has ended
     local run

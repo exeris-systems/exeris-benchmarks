@@ -159,6 +159,21 @@ jq -e '.pairs[0] == {from: "worker-#", to: "worker-#", per_request: 1, wakeups: 
     stacks: [{share: 1, frames: ["__futex_wake", "sun.nio.ch.Poller.wakeup"]}]}
   and (.pairs[1] | .from == "selector" and .to == "outside: postgres" and .per_request == 0.5 and .with_java_or_native_frames == 0)' "$P/w.json" >/dev/null \
   || fail "wake-up stacks: $(cat "$P/w.json")"
+# With times and the server's system calls: worker-2 (9) is woken twice in 1 s at 100 requests a second; after the
+# first wake-up it writes before it waits again, after the second it only waits.
+printf '%s\n' "worker-2  9 9.900000000: comm=worker-1 pid=8 prio=120 target_cpu=001" "" "worker-1  8 10.100000000: comm=worker-2 pid=9 prio=120 target_cpu=001" "        7f00bb000010 void sun.nio.ch.Poller.wakeup(int)" "" \
+  "worker-1  8 10.500000000: comm=worker-2 pid=9 prio=120 target_cpu=001" "        7f00aa001234 pthread_cond_signal+0x12" \
+  "        7f00bb000030 void java.util.concurrent.ForkJoinPool.runWorker(java.util.concurrent.ForkJoinPool\$WorkQueue)" "" \
+  "worker-1  8 11.000000000: comm=worker-2 pid=9 prio=120 target_cpu=001" "" > "$P/stacks"
+printf '%s\n' "  9 10.000000000: NR 202 (7f00, 89, 0, 0, 0, 0)" "  9 10.200000000: NR 1 (5, 7f00, 10, 0, 0, 0)" "  9 10.300000000: NR 202 (7f00, 81, 1, 0, 0, 0)" \
+  "  9 10.400000000: NR 202 (7f00, 89, 0, 0, 0, 0)" "  9 10.600000000: NR 202 (7f00, 81, 1, 0, 0, 0)" "  9 10.700000000: NR 202 (7f00, 89, 0, 0, 0, 0)" \
+  "  9 10.800000000: NR 202 (7f00, 89, 0, 0, 0, 0)" "  9 11.000000000: NR 1 (5, 7f00, 10, 0, 0, 0)" "  8 10.000000000: NR 1 (5, 7f00, 10, 0, 0, 0)" > "$P/calls"
+python3 tools/bench/lib/wake-stacks.py "$P/stacks" "$P/names" 1 100 "$P/calls" > "$P/w.json" || fail "woken threads refused"
+jq -e '.woken_threads.seconds == 1 and .woken_threads.threads == [{thread: "worker-#", wakeups_per_request: 0.02, without_work_per_request: 0.01,
+    waits_ended_without_a_wakeup_per_request: 0.01}]
+  and .woken_threads.by_cause[0] == {thread: "worker-#", woken_by: "worker-#", asked_by: "sun.nio.ch.Poller.wakeup", wakeups_per_request: 0.01, without_work_per_request: 0}
+  and .woken_threads.by_cause[1] == {thread: "worker-#", woken_by: "worker-#", asked_by: "java.util.concurrent.ForkJoinPool.runWorker", wakeups_per_request: 0.01,
+    without_work_per_request: 0.01}' "$P/w.json" >/dev/null || fail "woken threads: $(cat "$P/w.json")"
 : > "$P/stacks"
 python3 tools/bench/lib/wake-stacks.py "$P/stacks" "$P/names" 2 100 >/dev/null 2>&1 && fail "wake-up stacks accepted an empty recording"
 # Generator health: 3000 ticks of CPU over a 30 s window on 100 ticks a second is one core; two safepoints inside it.

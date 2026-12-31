@@ -62,8 +62,8 @@ if generator.startswith("hyperfoil"):
     out["safepoints"] = {"count": len(pauses), "total_ms": round(sum(p for p, _ in pauses), 3),
                          "max_ms": round(max((p for p, _ in pauses), default=0), 3),
                          "gc_count": sum(1 for _, why in pauses if why.startswith("G1") or "GC" in why or "Collect" in why)}
-    using = re.search(r"Using (\w+)", open(path("generator-gc.log")).read())
-    out["collector"] = using.group(1) if using else None
+    using = re.search(r"Using (?:The )?(.+)", open(path("generator-gc.log")).read())
+    out["collector"] = using.group(1).strip() if using else None
     if os.path.exists(path("generator-jvm.txt")):
         rows = [r for r in open(path("generator-jvm.txt")).read().split("\n") if r and not re.fullmatch(r"\d+:", r)]
         out["jvm_version"] = next((r for r in rows if "version" in r), None)

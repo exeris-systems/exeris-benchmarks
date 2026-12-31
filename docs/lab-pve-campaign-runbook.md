@@ -434,6 +434,41 @@ One guest on the second host carries all three roles. The placement and its CPU 
 
    `--profile` needs async-profiler unpacked in the guest (`ASYNC_PROFILER=<its directory>`) and
    `kernel.perf_event_paranoid` at 2 or lower for the run; set it back afterwards.
+
+   **Arrival pattern.** At one rate the cost of a request depends on how the generator spaces its
+   requests, so every window records it: 10 s of arrival times of request packets (`--capture S`, needs
+   `tcpdump`; headers only, kept as histograms), the index of dispersion per 1 ms (1 for random
+   arrivals, 0 for an even stream), the share of gaps of 20 us or less, and the number of connections
+   that carried a request. `--generator` chooses the pattern, and with `--reconnect 1` a list of them
+   that the windows go through in turn against one server process:
+
+   | `--generator` | Arrivals | Connections used |
+   |---|---|---|
+   | `wrk2` | batches of each `wrk2` thread (`--threads`, `--connections`) | all |
+   | `hyperfoil` | evenly spaced (Hyperfoil's `wrk2` command) | the fewest that carry the load |
+   | `hyperfoil-random` | random, exponential gaps (`runtime/drivers/hyperfoil/fixed-rate-random.yaml`) | the fewest that carry the load |
+
+   Hyperfoil takes the most recently used free connection of its pool and has no setting for another
+   order, so it does not spread requests over all connections. It runs through `jbang` on JDK 25
+   (`curl -Ls https://sh.jbang.dev | bash -s - app setup`; 0.30.0 or newer), on the load-driver CPUs.
+   Its request differs from `wrk2`'s in the Host header: lower case, and from the `wrk2` command without
+   the port. Every window records the generator's CPU time and epoll calls, and for Hyperfoil its
+   version, JVM flags, collector, safepoint pauses and the time sessions waited for a connection.
+
+   **Schedule-lag gate.** A window is marked `fail` and the run ends with status 1 when the captured
+   rate is more than 0.5 % from the requested one (for random arrivals widened by three standard errors
+   of the count), when the arrivals of `wrk2` or `hyperfoil` stray more than 5 ms from an even schedule
+   at the requested rate, or when Hyperfoil's sessions waited for a connection for more than 1 ms per
+   second. `BENCH_SCHEDULE_RATE_ERROR_MAX_PCT`, `BENCH_SCHEDULE_DEVIATION_MAX_MS` and
+   `BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S` hold the thresholds; `schedule_lag` in `diagnostic.json` holds
+   the figures of each window. `wrk2` reports no lag of its own, so its gate rests on the capture.
+
+   **Series for several servers.** `--samples` with both `--servers` and `--rounds` gives every server
+   of the list a series of its own in each round, the order reversed in every second round.
+
+   **Hand-offs.** `--handoffs S` adds, per window, futex calls per thread (all, waits, wakes) over S
+   seconds and every wake-up in the guest over 2 s, kept as wake-ups per request between named threads
+   (`handoffs.json`). Voluntary context switches per thread are in `thread_counters` of every window.
 6. **Arm H**, light and heavy (`fixed_contract_lab_loopback_h1_v1`):
 
    ```bash

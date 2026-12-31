@@ -276,6 +276,8 @@ trial() {  # <server> <number>
   # Hyperfoil starts in about 3 s and calibrates for 6 s before the duration it is given; wrk2 calibrates
   # inside its duration. LEAD is the time from the start of either to a settled load.
   declare -A LEAD=([wrk2]=12 [hyperfoil]=15 [hyperfoil-random]=15)
+  # Hyperfoil keeps the statistics of every run under its root directory; the newest is the run just ended.
+  hyperfoil_run() { ls -d "${HYPERFOIL_ROOT:-/tmp/hyperfoil}"/run/*/ 2>/dev/null | tail -n 1; }
   drive() {
     local gen="${2:-$FIRST_GENERATOR}" to opt
     local -a jvm=()
@@ -286,13 +288,13 @@ trial() {  # <server> <number>
     fi
     if [[ "$gen" == hyperfoil ]]; then
       JAVA_HOME="$JDK25_HOME" taskset -c "$DRIVER" "$JBANG" "${jvm[@]}" wrk2@hyperfoil \
-        -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$(( $1 - 9 ))s" -o "$to/hyperfoil-report.html" "$url"
+        -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$(( $1 - 9 ))s" "$url"
     elif [[ "$gen" == hyperfoil-random ]]; then
       # The phases of Hyperfoil's wrk2 command, with random starts in place of evenly spaced ones.
       sed -e "s|@HOST@|http://${TARGET_ADDRESS}:${port}|; s|@PATH@|${URL_PATH}|; s|@THREADS@|${THREADS}|; s|@CONNECTIONS@|${CONNECTIONS}|" \
         -e "s|@RATE@|${RATE}|g; s|@CALIBRATION_SESSIONS@|$(( RATE * 6 ))|; s|@TEST_SESSIONS@|$(( RATE * 15 ))|; s|@SECONDS@|$(( $1 - 9 ))|" \
         runtime/drivers/hyperfoil/fixed-rate-random.yaml > "$to/hyperfoil.yaml"
-      JAVA_HOME="$JDK25_HOME" taskset -c "$DRIVER" "$JBANG" "${jvm[@]}" run@hyperfoil -o "$to/hyperfoil-report.html" "$to/hyperfoil.yaml"
+      JAVA_HOME="$JDK25_HOME" taskset -c "$DRIVER" "$JBANG" "${jvm[@]}" run@hyperfoil "$to/hyperfoil.yaml"
     else
       on "$DRIVER_HOST" taskset -c "$DRIVER" "$WRK2" -t "$THREADS" -c "$CONNECTIONS" -R "$RATE" -d "$1s" "$url"
     fi
@@ -338,9 +340,12 @@ trial() {  # <server> <number>
     rm -f "$1/wakeups.txt" "$1/handoff-threads"
   }
   generator_done() {  # <generator> <dir> <log>: after the generator has ended
+    local run
     if [[ "$1" == hyperfoil* ]]; then
+      run="$(hyperfoil_run)"
+      [[ -n "$run" ]] && cp "${run}all.json" "$2/hyperfoil-all.json" && rm -rf "$run" || die "Hyperfoil left no statistics, see $3"
       python3 tools/bench/lib/generator-health.py "$2" "$1" "$(getconf CLK_TCK)" "$3" "$CAPTURE" > "$2/generator.json" || die "Hyperfoil saw errors, see $3"
-      rm -f "$2/hyperfoil-report.html"
+      rm -f "$2/hyperfoil-all.json"
     else
       ! grep -E "Socket errors|Non-2xx" "$3" || die "the load driver saw errors"
       [[ ! -f "$2/generator-stat-start" ]] || python3 tools/bench/lib/generator-health.py "$2" wrk2 "$(getconf CLK_TCK)" "$3" "$CAPTURE" > "$2/generator.json"
@@ -362,7 +367,8 @@ trial() {  # <server> <number>
     "$JDK25_HOME/bin/jcmd" "$PID" JFR.start name=jit "settings=$(realpath "$dir")/jit.jfc" > "$dir/jfr-start.log" || die "JFR did not start"
   fi
   drive "$WARMUP" > "$dir/wrk2-warmup.log" 2>&1 || die "the generator failed, see $dir/wrk2-warmup.log"
-  rm -f "$dir/hyperfoil-report.html" "$dir/hyperfoil.yaml" "$dir"/generator-*.log
+  [[ "$FIRST_GENERATOR" != hyperfoil* ]] || rm -rf "$(hyperfoil_run)"
+  rm -f "$dir/hyperfoil.yaml" "$dir"/generator-*.log
   jq --arg errors "$(grep -E 'Socket errors|Non-2xx' "$dir/wrk2-warmup.log" | xargs || true)" '. + {warmup_errors: $errors}' \
     "$dir/trial.json" > "$dir/.trial" && mv "$dir/.trial" "$dir/trial.json"
   [[ -z "$PIN" ]] || pin_threads "$dir"

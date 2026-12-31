@@ -2,7 +2,7 @@
 """generator-health.py <dir> <wrk2|hyperfoil> <clock ticks per second> <generator output> [seconds of the epoll count]: the load generator's own figures.
 
 Reads what the diagnostic left in <dir> for one window: generator-stat-start/end (/proc/<pid>/stat with
-a time line), generator-epoll.csv (perf stat), and for Hyperfoil its report, JVM logs and jcmd output.
+a time line), generator-epoll.csv (perf stat), and for Hyperfoil the statistics of its run (all.json), JVM logs and jcmd output.
 Prints one JSON object. Exits 1 when Hyperfoil's report shows an error or a response that is not 2xx.
 Connection errors alone are allowed up to BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX a run (0 by default): a
 server that closes idle connections can close one as Hyperfoil takes it from its pool.
@@ -40,8 +40,9 @@ if os.path.exists(path("generator-epoll.csv")):
     out["epoll"] = {"calls_per_second": {k: round(v / seconds) if seconds else v for k, v in calls.items()}, "used": busiest}
 
 if generator.startswith("hyperfoil"):
-    text = open(path("hyperfoil-report.html")).read()
-    report, _ = json.JSONDecoder().raw_decode(text[re.search(r"window\.__DATA__\s*=\s*", text).end():])
+    report = json.load(open(path("hyperfoil-all.json")))
+    # Hyperfoil's own remarks on the run, such as a CPU of the machine busier than its threshold.
+    out["remarks"] = sorted({re.sub(r"^[\d:.]+ \| ", "", e["msg"]) for e in report["info"].get("errors", [])})[:8]
     out["version"], out["commit"] = report["version"], report.get("commit")
     tests = [s["total"]["summary"] for s in report["stats"] if s["name"] != "calibration"]
     http = lambda s: s["extensions"]["http"]

@@ -454,6 +454,13 @@ One guest on the second host carries all three roles. The placement and its CPU 
    Its request differs from `wrk2`'s in the Host header: lower case, and from the `wrk2` command without
    the port. Every window records the generator's CPU time and epoll calls, and for Hyperfoil its
    version, JVM flags, collector, safepoint pauses and the time sessions waited for a connection.
+   `BENCH_HYPERFOIL_JVM_OPTS` adds JVM options to Hyperfoil.
+
+   A server that closes idle connections (Exeris after 30 s) closes most of Hyperfoil's, the pool opens
+   new ones, and the busy ones go idle in turn. The counters of a closed connection are gone, so in such
+   a window requests are counted from Hyperfoil's own count over its test phase, as a rate
+   (`requests_from`, `client_connections_replaced`). Under `wrk2` a connection that changes inside a
+   window stays an error.
 
    **Schedule-lag gate.** A window is marked `fail` and the run ends with status 1 when the captured
    rate is more than 0.5 % from the requested one (for random arrivals widened by three standard errors

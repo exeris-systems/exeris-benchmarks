@@ -40,7 +40,10 @@
 #                        alternate stands for wrk2,hyperfoil. Hyperfoil runs through jbang (JBANG, default
 #                        ~/.jbang/bin/jbang) on JDK25_HOME, single guest only; the warm-up is the first of the list.
 #                        Every window records the generator's CPU time and epoll calls, for Hyperfoil also
-#                        version, JVM flags, collector, safepoint pauses and blocked time (generator.json)
+#                        version, JVM flags, collector, safepoint pauses and blocked time (generator.json).
+#                        BENCH_HYPERFOIL_JVM_OPTS adds JVM options to Hyperfoil (none by default).
+#                        When the server closes idle connections, Hyperfoil's pool replaces them inside a
+#                        window; requests are then counted from Hyperfoil's own count, as a rate (requests_from)
 #          Schedule-lag gate, every window with a capture (schedule_lag in diagnostic.json, a column of series.csv):
 #                        the captured rate within BENCH_SCHEDULE_RATE_ERROR_MAX_PCT (0.5) of the requested one, for
 #                        random starts widened by three standard errors of the count; for wrk2 and hyperfoil the
@@ -272,11 +275,12 @@ trial() {  # <server> <number>
   # inside its duration. LEAD is the time from the start of either to a settled load.
   declare -A LEAD=([wrk2]=12 [hyperfoil]=15 [hyperfoil-random]=15)
   drive() {
-    local gen="${2:-$FIRST_GENERATOR}" to
+    local gen="${2:-$FIRST_GENERATOR}" to opt
     local -a jvm=()
     if [[ "$gen" == hyperfoil* ]]; then
       to="$(realpath "${3:-$dir}")"
       jvm=("-R-Xlog:gc:file=$to/generator-gc.log:tm" "-R-Xlog:safepoint:file=$to/generator-safepoint.log:tm" -R--enable-native-access=ALL-UNNAMED)
+      for opt in ${BENCH_HYPERFOIL_JVM_OPTS:-}; do jvm+=("-R$opt"); done
     fi
     if [[ "$gen" == hyperfoil ]]; then
       JAVA_HOME="$JDK25_HOME" taskset -c "$DRIVER" "$JBANG" "${jvm[@]}" wrk2@hyperfoil \

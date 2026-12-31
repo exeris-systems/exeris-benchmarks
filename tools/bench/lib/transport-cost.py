@@ -41,11 +41,16 @@ def sockets(path):
     return at, out
 
 
-def delta(directory, name, fixed):
+def delta(directory, name, fixed, replaced=False):
+    """replaced: connections may close and others open inside the window. A new one is counted from its
+    first byte; what a closed one carried between the start of the window and its end is not counted,
+    so the totals are then a lower bound and the caller counts requests another way."""
     t0, before = sockets(os.path.join(directory, name + "-start.ss"))
     t1, after = sockets(os.path.join(directory, name + "-end.ss"))
-    if set(before) - set(after) or (fixed and set(after) - set(before)):
+    if not replaced and (set(before) - set(after) or (fixed and set(after) - set(before))):
         sys.exit(f"ERROR: {name} connections changed inside the window; the counters do not cover it")
+    if replaced and len(before) != len(after):
+        sys.exit(f"ERROR: {name} connections went from {len(before)} to {len(after)} inside the window")
     zero = dict.fromkeys(COUNTERS, 0)
     total = {k: sum(row[k] - before.get(c, zero)[k] for c, row in after.items()) for k in COUNTERS}
     return (t1 - t0) / 1e6, total, before, after
@@ -145,13 +150,29 @@ def syscalls(directory, rate):
 
 
 def trial(directory, request_bytes, rate, clk_tck):
-    seconds, http, before, after = delta(directory, "http", True)
+    meta = json.load(open(os.path.join(directory, "trial.json")))
+    # Hyperfoil reuses its most recently used connection, so the others stay idle; a server with an idle
+    # timeout closes those, Hyperfoil opens new ones, and the busy ones go idle in turn. wrk2 keeps every
+    # connection busy: there a change is an error.
+    seconds, http, before, after = delta(directory, "http", True, meta.get("generator", "").startswith("hyperfoil"))
     window0 = sockets(os.path.join(directory, "http-start.ss"))[0]
     # Every request of the driver is the same bytes, so received bytes count requests exactly.
     for row in list(before.values()) + list(after.values()):
         if row["bytes_received"] % request_bytes:
             sys.exit(f"ERROR: a connection received {row['bytes_received']} bytes, not a multiple of {request_bytes}")
-    requests = http["bytes_received"] // request_bytes
+    requests = counted = http["bytes_received"] // request_bytes
+    replaced, source = len(set(before) - set(after)), "bytes received by the server's connections"
+    if replaced:
+        # The closed connections took their counters with them. Hyperfoil's own count over its whole test
+        # phase gives the rate; the schedule-lag gate is what holds it even inside the phase.
+        health = os.path.join(directory, "generator.json")
+        health = json.load(open(health)) if os.path.exists(health) and os.path.getsize(health) else {}
+        if not health.get("requests") or not health.get("measured_seconds"):
+            sys.exit(f"ERROR: {replaced} http connections were replaced inside the window and the generator reported no count")
+        requests = round(health["requests"] / health["measured_seconds"] * seconds)
+        source = "the generator's count over its test phase, as a rate; connections were replaced inside the window"
+        if counted > requests * 1.002:
+            sys.exit(f"ERROR: the server's connections received {counted} requests, the generator's rate gives {requests}")
     achieved = requests / seconds
     if not requests or abs(achieved / rate - 1) > 0.02:
         sys.exit(f"ERROR: {achieved:.0f} requests/s in the window, {rate} asked for; the rate was not held")
@@ -172,7 +193,7 @@ def trial(directory, request_bytes, rate, clk_tck):
     if "io_uring_enter" not in {k for k, v in calls.items() if v} and \
             total / traced < 0.98 * (http["data_segs_out"] + (db["data_segs_out"] if db else 0)) / requests:
         sys.exit("ERROR: fewer system calls than segments sent; the two windows do not describe the same load")
-    meta, counters = json.load(open(os.path.join(directory, "trial.json"))), {}
+    counters = {}
     ends = [os.path.join(directory, "thread-counters-" + n) for n in ("start", "end")]
     if all(map(os.path.exists, ends)):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "thread-counters.py")
@@ -202,13 +223,15 @@ def trial(directory, request_bytes, rate, clk_tck):
         "kind": "diagnostic", "label": LABEL, "diagnostic_mode": "transport-cost",
         "comparison_eligible": False, **meta,
         "window_us": [window0, window0 + round(seconds * 1e6)], "requested_rate": rate, "achieved_rate": round(achieved, 1),
-        "window_seconds": round(seconds, 3), "requests": requests,
+        "window_seconds": round(seconds, 3), "requests": requests, "requests_from": source,
         "syscall_window_seconds": round(elapsed, 3),
         "client_connections": len(after),
         # Connections that carried at least one request in the CPU window.
         "client_connections_used": sum(1 for c, row in after.items() if row["bytes_received"] > before.get(c, {}).get("bytes_received", 0)),
+        "client_connections_replaced": replaced,
         "db_connections": [len(db_before), len(db_after)] if db else None,
-        "client_side_per_request": per_request(http, requests),
+        # Segments and bytes of the connections that lasted, over the requests those carried.
+        "client_side_per_request": per_request(http, counted),
         "database_side_per_request": per_request(db, requests) if db else None,
         "syscalls_per_request": calls_per_request(total, calls, traced),
         "cpu_us_per_request": {"user": micros(u1 - u0), "system": micros(s1 - s0)},

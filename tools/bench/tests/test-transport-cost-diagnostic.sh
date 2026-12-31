@@ -115,6 +115,22 @@ echo '{"generator":"hyperfoil-random","blocked_time_ms":50,"measured_seconds":10
 $C series "$T/series"
 [[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r' | cut -d, -f12,15,16)" == "hyperfoil-random,2,fail" ]] || fail "series: $(cat "$T/series/series.csv")"
 rm "$w/arrivals.json" "$w/generator.json"
+# Under Hyperfoil an idle connection may be closed and another opened: the new one counts in full.
+cp "$w/http-end.ss" "$T/keep-w"; sed -i 's/127.0.0.1:2 /127.0.0.1:3 /' "$w/http-end.ss"
+$C trial "$w" 100 100 100 2>/dev/null && fail "accepted replaced connections without the generator's count"
+# The closed connection took 5 of its requests with it: 995 are counted, the generator's rate gives 1000.
+sed -i 's/127.0.0.1:3 cubic rto:204 bytes_sent:100000 bytes_acked:100000 bytes_received:50000 /127.0.0.1:3 cubic rto:204 bytes_sent:100000 bytes_acked:100000 bytes_received:49500 /' "$w/http-end.ss"
+echo '{"generator":"hyperfoil-random","requests":6000,"measured_seconds":60,"blocked_time_ms":0}' > "$w/generator.json"
+$C trial "$w" 100 100 100
+jq -e '.client_connections_replaced == 1 and .requests == 1000 and .client_connections_used == 2 and (.requests_from | test("generator"))
+  and .cpu_us_per_request == {user: 10, system: 30} and .client_side_per_request.bytes_received == 100' "$w/diagnostic.json" >/dev/null \
+  || fail "a replaced connection: $(jq -c . "$w/diagnostic.json" | cut -c1-400)"
+echo '{"generator":"hyperfoil-random","requests":5400,"measured_seconds":60,"blocked_time_ms":0}' > "$w/generator.json"
+$C trial "$w" 100 100 100 2>/dev/null && fail "accepted more requests on the connections than the generator sent"
+rm "$w/generator.json"
+jq 'del(.generator)' "$w/trial.json" > "$T/t" && cp "$T/t" "$w/trial.json"
+$C trial "$w" 100 100 100 2>/dev/null && fail "accepted a replaced connection under wrk2"
+cp "$T/keep-w" "$w/http-end.ss"
 # Hand-offs at 100 requests/s: 2 s of futex counts and 2 s of wake-ups are 200 requests each.
 printf '%s\n' "/proc/7/task/7/status:Name: java" "/proc/7/task/8/status:Name: worker-1" "/proc/7/task/9/status:Name: worker-2" "/proc/7/task/10/status:Name: selector" > "$P/names"
 printf '%s\n' "# started" "worker-1-8,300,,syscalls:sys_enter_futex,1,100.00,," "worker-2-9,100,,syscalls:sys_enter_futex,1,100.00,," "selector-10,200,,syscalls:sys_enter_futex,1,100.00,," \

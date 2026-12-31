@@ -38,6 +38,13 @@ SFX="${PVE_GUEST_NAME_SUFFIX:-}"
 [[ "${PVE_THREAD_LAYOUT:-}" != three ]] || PVE_THREAD_LAYOUT="7821|exb2-sut${SFX}|sut|4|=2,3,18,19|4,20
 7822|exb2-db${SFX}|db|8|=8-11,24-27|5,21
 7823|exb2-loadgen${SFX}|loadgen|8|=12-15,28-31|6,22"
+# PVE_THREAD_LAYOUT=lan-db and lan-loadgen select the guest of GUEST_SET=lan-db on the second host and
+# of GUEST_SET=lan-loadgen on the third host of topology three-host-lan-1g (48 threads, siblings n and n+24).
+[[ "${PVE_THREAD_LAYOUT:-}" != lan-db ]] || PVE_THREAD_LAYOUT="7832|exb-lan-db${SFX}|db|8|=8-11,24-27|5,21"
+if [[ "${PVE_THREAD_LAYOUT:-}" == lan-loadgen ]]; then
+  PVE_THREAD_LAYOUT="7833|exb-lan-loadgen${SFX}|loadgen|8|=12-15,36-39|6,30"
+  PVE_SAMPLER_CPUS="${PVE_SAMPLER_CPUS:-0,24}"
+fi
 LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut${SFX}|sut|4|2,3,18,19|4,20
 7802|exb-db${SFX}|db|8|8-11,24-27|5,21
 7803|exb-loadgen${SFX}|loadgen|8|12-15,28-31|6,22}"

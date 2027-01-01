@@ -463,16 +463,45 @@ One guest on the second host carries all three roles. The placement and its CPU 
    window stays an error. The server can also close a connection at the moment Hyperfoil takes it from
    its pool, which Hyperfoil reports as a connection error; `BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX`
    (0 by default) allows a stated number of those a run, and each window records how many it saw.
-   Hyperfoil's default collector (G1) pauses it for about 30 ms several times a minute, which fails the
-   schedule-lag gate below; `BENCH_HYPERFOIL_JVM_OPTS=-XX:+UseZGC` removes the pauses.
 
-   **Schedule-lag gate.** A window is marked `fail` and the run ends with status 1 when the captured
-   rate is more than 0.5 % from the requested one (for random arrivals widened by three standard errors
-   of the count), when the arrivals of `wrk2` or `hyperfoil` stray more than 5 ms from an even schedule
-   at the requested rate, or when Hyperfoil's sessions waited for a connection for more than 1 ms per
-   second. `BENCH_SCHEDULE_RATE_ERROR_MAX_PCT`, `BENCH_SCHEDULE_DEVIATION_MAX_MS` and
-   `BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S` hold the thresholds; `schedule_lag` in `diagnostic.json` holds
-   the figures of each window. `wrk2` reports no lag of its own, so its gate rests on the capture.
+   **Hyperfoil version and collector.** Run Hyperfoil 0.30.0 with ZGC:
+   `BENCH_HYPERFOIL_JVM_OPTS=-XX:+UseZGC`. Its default collector (G1) pauses it for about 30 ms several
+   times a minute, and the pauses show as schedule deviation. `generator.json` of every window records
+   the version, the commit, the JVM flags and the collector in use; check them before comparing
+   windows of two runs.
+
+   **Idle timeout.** Set the HTTP idle timeout to one value for every server of a run and record it:
+   `EXERIS_JAVA_OPTS=-Dexeris.http.idleTimeoutMillis=1800000` and
+   `QUARKUS_JAVA_OPTS=-Dquarkus.http.idle-timeout=30M`. The defaults differ (Exeris 30 s, Quarkus
+   30 min), and under Hyperfoil the shorter one replaces connections inside a window. Both variables
+   are added to the server's command line, which `trial.json` keeps (`command_line`).
+
+   **Another endpoint.** `--path /health` sends the load to that path instead of the contract's
+   (`ENDPOINT` in the output names it). An endpoint without database access gives the generator's own
+   noise floor, which is what the gate's thresholds rest on.
+
+   **Schedule-lag gate.** Every window reports three figures in `schedule_lag` of `diagnostic.json`:
+   the rate error, the deviation from an even schedule, and the time Hyperfoil's sessions waited for a
+   connection (blocked time). They decide two things.
+
+   | Validity | Field | Requires |
+   |---|---|---|
+   | CPU cost | `gate`, `failed`; column `schedule_lag_gate` of `series.csv` | rate error at most 0.05 % for even starts, 0.5 % widened by three standard errors of the count for random starts; a sound generator report (`generator_health`) |
+   | Latency | `latency.valid`, `latency.failed`; column `latency_valid` | the above, and deviation of `wrk2` or `hyperfoil` at most 8 ms, and blocked time at most 1 ms per second |
+
+   A window that fails the gate is kept and marked, and the run ends with status 1. A window whose
+   latency is not valid is marked only. `BENCH_SCHEDULE_RATE_ERROR_MAX_PCT`,
+   `BENCH_SCHEDULE_RANDOM_RATE_ERROR_MAX_PCT`, `BENCH_SCHEDULE_DEVIATION_MAX_MS` and
+   `BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S` hold the thresholds. `wrk2` reports no blocked time, so its
+   latency validity rests on the capture.
+
+   These thresholds are in force since 2027-01-01 (`thresholds_basis` in every window). Their basis is
+   the calibration of that day against `/health`, 32 windows at 20,000 and 12,000 requests a second on
+   both runtimes: blocked time was 0 in every window, the rate error of even starts at most 0.001 %,
+   and the deviation up to 5.5 ms. The deviation threshold is interim: the figure is the span between
+   the earliest and the latest packet of a capture and so rests on single packets. Windows recorded
+   before that date carry the earlier rule in their `schedule_lag`: one gate that required a rate error
+   of at most 0.5 %, a deviation of at most 5 ms and blocked time of at most 1 ms per second.
 
    **Series for several servers.** `--samples` with both `--servers` and `--rounds` gives every server
    of the list a series of its own in each round, the order reversed in every second round.
@@ -480,6 +509,15 @@ One guest on the second host carries all three roles. The placement and its CPU 
    **Hand-offs.** `--handoffs S` adds, per window, futex calls per thread (all, waits, wakes) over S
    seconds and every wake-up in the guest over 2 s, kept as wake-ups per request between named threads
    (`handoffs.json`). Voluntary context switches per thread are in `thread_counters` of every window.
+
+   **Wake-up stacks.** `--wake-stacks S` adds, per window and after the hand-offs, S seconds of the
+   stacks from which the server's threads wake other threads (`wake-stacks.json`): wake-ups per request
+   for every pair of thread groups with their most frequent stacks, and under `woken_threads` how many
+   wake-ups of a thread end in the next park with no system call in between, by the frame that asked
+   for the wake-up. A task that makes no system call counts as no work there, so that figure is an
+   upper bound. The server must run with `-XX:+PreserveFramePointer` (add it through
+   `EXERIS_JAVA_OPTS` or `QUARKUS_JAVA_OPTS`), single guest only. The recording loads the driver CPUs
+   and the flag changes the server's code, so such a run is not a cost measurement.
 6. **Arm H**, light and heavy (`fixed_contract_lab_loopback_h1_v1`):
 
    ```bash

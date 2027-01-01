@@ -1,0 +1,964 @@
+{
+  "kind": "wake-stacks",
+  "seconds": 5.0,
+  "pairs": [
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: postgres",
+      "per_request": 2.0035,
+      "wakeups": 200349,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.4995,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "org.postgresql.jdbc.PgPreparedStatement.executeWithFlags",
+            "eu.exeris.benchmarks.targets.exeriscommunity.infrastructure.persistence.UserRepository.lambda$findById$0",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()"
+          ]
+        },
+        {
+          "share": 0.4981,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgConnection.executeTransactionCommand",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0018,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgConnection.executeTransactionCommand",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0003,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "com.zaxxer.hikari.pool.PoolBase.isConnectionDead",
+            "eu.exeris.kernel.community.persistence.CommunityHikariSupport.acquireConnection",
+            "eu.exeris.kernel.community.persistence.PersistenceSessionBox.getOrAcquireIfScopeMatches",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()"
+          ]
+        },
+        {
+          "share": 0.0003,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "org.postgresql.jdbc.PgPreparedStatement.executeWithFlags",
+            "eu.exeris.benchmarks.targets.exeriscommunity.infrastructure.persistence.UserRepository.lambda$findById$0",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "org.postgresql.jdbc.PgPreparedStatement.executeWithFlags",
+            "eu.exeris.benchmarks.targets.exeriscommunity.infrastructure.persistence.UserRepository.lambda$findById$0",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinTask$AdaptedRunnableAction.exec",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "MasterPoller",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.7488,
+      "wakeups": 74883,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.9999,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "sun.nio.ch.Poller.pollerLoop",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0001,
+          "frames": [
+            "epoll_wait",
+            "Java_sun_nio_ch_EPoll_wait",
+            "sun.nio.ch.EPoll.wait",
+            "sun.nio.ch.Poller.pollerLoop",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: epollEventLoopG",
+      "per_request": 0.7402,
+      "wakeups": 74021,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.9959,
+          "frames": [
+            "__send",
+            "nep_invoker_blob",
+            "long java.lang.invoke.LambdaForm$MH/0x0000000051281400.invoke(java.lang.Object, int, java.lang.Object, long, int)",
+            "eu.exeris.kernel.community.http.CommunityHttpExchange.respondInternalClaimed",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0041,
+          "frames": [
+            "__send",
+            "nep_invoker_blob",
+            "long java.lang.invoke.LambdaForm$MH/0x0000000051281400.invoke(java.lang.Object, int, java.lang.Object, long, int)",
+            "eu.exeris.kernel.community.http.CommunityHttpExchange.respondInternalClaimed",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.4628,
+      "wakeups": 46282,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.4887,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "sun.nio.ch.Poller.subPollerLoop",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.4484,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0385,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "java.lang.VirtualThread.afterYield",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0199,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.externalSubmitRunContinuation",
+            "java.lang.VirtualThread.afterYield",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0024,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "sun.nio.ch.Poller.subPollerLoop",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinTask$AdaptedRunnableAction.exec",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0005,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "java.lang.VirtualThread.afterYield",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinTask$AdaptedRunnableAction.exec",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "carrier/native-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.2975,
+      "wakeups": 29751,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 1.0,
+          "frames": [
+            "pthread_cond_signal",
+            "Unsafe_Unpark",
+            "jdk.internal.misc.Unsafe.unpark",
+            "java.util.concurrent.ForkJoinPool.signalWork",
+            "java.lang.VirtualThread.submitRunContinuation",
+            "java.util.concurrent.locks.LockSupport.unpark",
+            "eu.exeris.kernel.community.transport.NativeTcpReactor.dispatchSelectedKey",
+            "eu.exeris.kernel.community.transport.NativeTcpReactor.runLoop",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "MasterPoller",
+      "per_request": 0.0076,
+      "wakeups": 761,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.8673,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "sun.nio.ch.Poller.subPollerLoop",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0644,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "sun.nio.ch.Poller.subPollerLoop",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinTask$AdaptedRunnableAction.exec",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0368,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "java.net.Socket$SocketInputStream.read",
+            "org.postgresql.core.VisibleBufferedInputStream.readMore",
+            "org.postgresql.core.v3.QueryExecutorImpl.processResults",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "org.postgresql.jdbc.PgPreparedStatement.executeWithFlags",
+            "eu.exeris.benchmarks.targets.exeriscommunity.infrastructure.persistence.UserRepository.lambda$findById$0",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()"
+          ]
+        },
+        {
+          "share": 0.0276,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "java.net.Socket$SocketInputStream.read",
+            "org.postgresql.core.VisibleBufferedInputStream.readMore",
+            "org.postgresql.core.v3.QueryExecutorImpl.processResults",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgConnection.executeTransactionCommand",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0026,
+          "frames": [
+            "pthread_cond_wait",
+            "Parker::park(bool, long)",
+            "Unsafe_Park",
+            "jdk.internal.misc.Unsafe.park",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0013,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "java.net.Socket$SocketInputStream.read",
+            "org.postgresql.core.VisibleBufferedInputStream.readMore",
+            "org.postgresql.core.v3.QueryExecutorImpl.processResults",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgConnection.executeTransactionCommand",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "VM Thread",
+      "to": "GC Thread##",
+      "per_request": 0.0009,
+      "wakeups": 87,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.2414,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*, unsigned int)",
+            "G1YoungCollector::post_evacuate_collection_set(G1EvacInfo*, G1ParScanThreadStateSet*)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1379,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*)",
+            "G1YoungCollector::pre_evacuate_collection_set(G1EvacInfo*)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1379,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*, unsigned int)",
+            "G1RemSet::merge_heap_roots(bool)",
+            "G1YoungCollector::evacuate_initial_collection_set(G1ParScanThreadStateSet*, bool)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1379,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*)",
+            "G1YoungCollector::evacuate_initial_collection_set(G1ParScanThreadStateSet*, bool)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1379,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*, unsigned int)",
+            "void WeakProcessor::weak_oops_do<G1STWIsAliveClosure, G1KeepAliveClosure>(WorkerThreads*, G1STWIsAliveClosure*, G1KeepAliveClosure*, WeakProcessorTimes*)",
+            "G1YoungCollector::post_evacuate_collection_set(G1EvacInfo*, G1ParScanThreadStateSet*)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1379,
+          "frames": [
+            "sem_post",
+            "WorkerThreads::run_task(WorkerTask*, unsigned int)",
+            "G1HeapRegionManager::rebuild_free_list(WorkerThreads*)",
+            "G1CollectedHeap::rebuild_free_region_list()",
+            "G1YoungCollector::post_evacuate_collection_set(G1EvacInfo*, G1ParScanThreadStateSet*)",
+            "G1YoungCollector::collect()",
+            "G1CollectedHeap::do_collection_pause_at_safepoint_helper()",
+            "VM_G1CollectForAllocation::doit()",
+            "VM_Operation::evaluate()",
+            "VMThread::evaluate_operation(VM_Operation*)",
+            "VMThread::inner_execute(VM_Operation*)",
+            "VMThread::run()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "exeris/jfr-comm",
+      "per_request": 0.0005,
+      "wakeups": 54,
+      "with_java_or_native_frames": 1.0,
+      "stacks": [
+        {
+          "share": 0.1852,
+          "frames": [
+            "__send",
+            "nep_invoker_blob",
+            "long java.lang.invoke.LambdaForm$MH/0x0000000051281400.invoke(java.lang.Object, int, java.lang.Object, long, int)",
+            "eu.exeris.kernel.community.http.CommunityHttpExchange.respondInternalClaimed",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.1481,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgStatement.executeInternal",
+            "org.postgresql.jdbc.PgPreparedStatement.executeWithFlags",
+            "eu.exeris.benchmarks.targets.exeriscommunity.infrastructure.persistence.UserRepository.lambda$findById$0",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "java.lang.ScopedValue$Carrier.run",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.dispatchRequest",
+            "eu.exeris.kernel.community.http.CommunityHttpRequestProcessor.process",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()"
+          ]
+        },
+        {
+          "share": 0.1296,
+          "frames": [
+            "write",
+            "Java_sun_nio_ch_SocketDispatcher_write0",
+            "sun.nio.ch.SocketDispatcher.write0",
+            "java.net.Socket$SocketOutputStream.write",
+            "org.postgresql.core.v3.QueryExecutorImpl.execute",
+            "org.postgresql.jdbc.PgConnection.executeTransactionCommand",
+            "jdk.internal.vm.ScopedValueContainer.runWithoutScope",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.0741,
+          "frames": [
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.037,
+          "frames": [
+            "epoll_ctl",
+            "sun.nio.ch.EPoll.ctl",
+            "sun.nio.ch.Poller.subPollerLoop",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        },
+        {
+          "share": 0.037,
+          "frames": [
+            "read",
+            "Java_sun_nio_ch_SocketDispatcher_read0",
+            "sun.nio.ch.SocketDispatcher.read0",
+            "sun.nio.ch.NioSocketImpl.tryRead",
+            "java.net.Socket$SocketInputStream.read",
+            "StubRoutines (continuationstubs)",
+            "jdk.internal.vm.Continuation.run",
+            "java.lang.VirtualThread.runContinuation",
+            "java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec",
+            "java.util.concurrent.ForkJoinPool.runWorker",
+            "Interpreter",
+            "StubRoutines (initialstubs)",
+            "JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)",
+            "JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)",
+            "thread_entry",
+            "JavaThread::thread_main_inner()",
+            "Thread::call_run()",
+            "thread_native_entry"
+          ]
+        }
+      ]
+    }
+  ],
+  "woken_threads": {
+    "seconds": 4.979,
+    "threads": [
+      {
+        "thread": "ForkJoinPool-#-",
+        "wakeups_per_request": 1.5051,
+        "without_work_per_request": 0.2036,
+        "waits_ended_without_a_wakeup_per_request": 0.0733
+      },
+      {
+        "thread": "GC Thread##",
+        "wakeups_per_request": 0.0009,
+        "without_work_per_request": 0.0009,
+        "waits_ended_without_a_wakeup_per_request": 0.0001
+      },
+      {
+        "thread": "exeris/jfr-comm",
+        "wakeups_per_request": 0.0007,
+        "without_work_per_request": 0.0007,
+        "waits_ended_without_a_wakeup_per_request": 0.0003
+      },
+      {
+        "thread": "MasterPoller",
+        "wakeups_per_request": 0.0005,
+        "without_work_per_request": 0.0,
+        "waits_ended_without_a_wakeup_per_request": 0.0
+      }
+    ],
+    "by_cause": [
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "MasterPoller",
+        "asked_by": "sun.nio.ch.Poller.pollerLoop",
+        "wakeups_per_request": 0.7469,
+        "without_work_per_request": 0.0696
+      },
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "carrier/native-",
+        "asked_by": "eu.exeris.kernel.community.transport.NativeTcpReactor.dispatchSelectedKey",
+        "wakeups_per_request": 0.297,
+        "without_work_per_request": 0.0456
+      },
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "ForkJoinPool-#-",
+        "asked_by": "sun.nio.ch.Poller.subPollerLoop",
+        "wakeups_per_request": 0.2266,
+        "without_work_per_request": 0.0545
+      },
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "ForkJoinPool-#-",
+        "asked_by": "java.util.concurrent.ForkJoinPool.runWorker",
+        "wakeups_per_request": 0.2066,
+        "without_work_per_request": 0.0227
+      },
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "ForkJoinPool-#-",
+        "asked_by": "java.lang.VirtualThread.afterYield",
+        "wakeups_per_request": 0.018,
+        "without_work_per_request": 0.0066
+      },
+      {
+        "thread": "ForkJoinPool-#-",
+        "woken_by": "ForkJoinPool-#-",
+        "asked_by": "java.lang.VirtualThread.externalSubmitRunContinuation",
+        "wakeups_per_request": 0.0093,
+        "without_work_per_request": 0.004
+      },
+      {
+        "thread": "GC Thread##",
+        "woken_by": "VM Thread",
+        "asked_by": "sem_post",
+        "wakeups_per_request": 0.0008,
+        "without_work_per_request": 0.0008
+      }
+    ]
+  }
+}

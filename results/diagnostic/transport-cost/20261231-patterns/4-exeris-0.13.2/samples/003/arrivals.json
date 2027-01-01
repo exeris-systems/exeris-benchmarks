@@ -1,0 +1,49 @@
+{
+  "kind": "request-arrivals",
+  "packets": 198983,
+  "seconds": 9.949,
+  "rate": 20000.8,
+  "requested_rate": 20000.0,
+  "connections_seen": 128,
+  "schedule_deviation_ms": 2.163,
+  "dropped_by_kernel": 0,
+  "gap_us": {
+    "p10": 5.0,
+    "p50": 9.1,
+    "p90": 171.9,
+    "p99": 660.9,
+    "max": 1758.8
+  },
+  "gap_share": {
+    "0-5us": 0.0901,
+    "5-10us": 0.4547,
+    "10-20us": 0.2945,
+    "20-50us": 0.0148,
+    "50-100us": 0.0101,
+    "100-200us": 0.0486,
+    "200-500us": 0.0686,
+    "500-1000us": 0.0164,
+    "1000-2000us": 0.0023,
+    "2000-5000us": 0.0,
+    "5000us+": 0.0
+  },
+  "share_of_gaps_up_to_20us": 0.8392,
+  "per_100us": {
+    "mean": 2.0,
+    "dispersion": 4.85,
+    "empty_share": 0.572,
+    "p50": 0,
+    "p99": 13,
+    "max": 30,
+    "share_of_packets_in_bins_over_twice_mean": 0.713
+  },
+  "per_1ms": {
+    "mean": 20.0,
+    "dispersion": 2.317,
+    "empty_share": 0.0073,
+    "p50": 20,
+    "p99": 36,
+    "max": 45,
+    "share_of_packets_in_bins_over_twice_mean": 0.005
+  }
+}

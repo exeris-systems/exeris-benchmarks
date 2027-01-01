@@ -1,0 +1,126 @@
+{
+  "kind": "thread-handoffs",
+  "futex_seconds": 5.0,
+  "wakeup_seconds": 2.0,
+  "futex_per_request": {
+    "all": 7.3408,
+    "wait": 2.4484,
+    "wake": 4.8931
+  },
+  "threads": [
+    {
+      "thread": "ForkJoinPool-#-",
+      "futex": 5.8155,
+      "futex_wait": 2.4432,
+      "futex_wake": 3.3726
+    },
+    {
+      "thread": "MasterPoller",
+      "futex": 0.8647,
+      "futex_wait": 0.0002,
+      "futex_wake": 0.8646
+    },
+    {
+      "thread": "carrier/native-",
+      "futex": 0.651,
+      "futex_wait": 0.0003,
+      "futex_wake": 0.6509
+    },
+    {
+      "thread": "exeris/jfr-comm",
+      "futex": 0.0033,
+      "futex_wait": 0.0017,
+      "futex_wake": 0.0017
+    },
+    {
+      "thread": "GC Thread##",
+      "futex": 0.0015,
+      "futex_wait": 0.0011,
+      "futex_wake": 0.0005
+    },
+    {
+      "thread": "G# Refine##",
+      "futex": 0.0015,
+      "futex_wait": 0.0008,
+      "futex_wake": 0.0008
+    },
+    {
+      "thread": "VM Thread",
+      "futex": 0.0015,
+      "futex_wait": 0.0003,
+      "futex_wake": 0.0012
+    },
+    {
+      "thread": "Monitor Deflati",
+      "futex": 0.0007,
+      "futex_wait": 0.0003,
+      "futex_wake": 0.0003
+    }
+  ],
+  "wakeups_per_request": {
+    "all": 6.0786,
+    "inside_server": 2.3615
+  },
+  "wakeups": [
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: postgres",
+      "per_request": 2.0015
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.898
+    },
+    {
+      "from": "MasterPoller",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.8275
+    },
+    {
+      "from": "outside: postgres",
+      "to": "MasterPoller",
+      "per_request": 0.6473
+    },
+    {
+      "from": "carrier/native-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.6318
+    },
+    {
+      "from": "outside: wrk#",
+      "to": "carrier/native-",
+      "per_request": 0.5842
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: wrk#",
+      "per_request": 0.4813
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "MasterPoller",
+      "per_request": 0.0012
+    },
+    {
+      "from": "VM Thread",
+      "to": "GC Thread##",
+      "per_request": 0.0012
+    },
+    {
+      "from": "outside: swapper",
+      "to": "exeris/jfr-comm",
+      "per_request": 0.001
+    },
+    {
+      "from": "outside: swapper",
+      "to": "G# Refine##",
+      "per_request": 0.0006
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "exeris/jfr-comm",
+      "per_request": 0.0005
+    }
+  ]
+}

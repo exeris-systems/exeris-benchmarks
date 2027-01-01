@@ -1,0 +1,105 @@
+{
+  "kind": "thread-handoffs",
+  "futex_seconds": 5.0,
+  "wakeup_seconds": 2.0,
+  "futex_per_request": {
+    "all": 8.1428,
+    "wait": 2.7148,
+    "wake": 5.4278
+  },
+  "threads": [
+    {
+      "thread": "ForkJoinPool-#-",
+      "futex": 6.1482,
+      "futex_wait": 2.7105,
+      "futex_wake": 3.4376
+    },
+    {
+      "thread": "Read-Poller",
+      "futex": 1.4825,
+      "futex_wait": 0.0005,
+      "futex_wake": 1.482
+    },
+    {
+      "thread": "carrier/native-",
+      "futex": 0.5051,
+      "futex_wait": 0.0004,
+      "futex_wake": 0.5046
+    },
+    {
+      "thread": "exeris/jfr-comm",
+      "futex": 0.002,
+      "futex_wait": 0.001,
+      "futex_wake": 0.001
+    },
+    {
+      "thread": "GC Thread##",
+      "futex": 0.0015,
+      "futex_wait": 0.001,
+      "futex_wake": 0.0005
+    },
+    {
+      "thread": "VM Thread",
+      "futex": 0.0013,
+      "futex_wait": 0.0003,
+      "futex_wake": 0.001
+    },
+    {
+      "thread": "G# Refine##",
+      "futex": 0.0011,
+      "futex_wait": 0.0005,
+      "futex_wake": 0.0005
+    }
+  ],
+  "wakeups_per_request": {
+    "all": 7.3707,
+    "inside_server": 2.673
+  },
+  "wakeups": [
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: postgres",
+      "per_request": 2.0023
+    },
+    {
+      "from": "Read-Poller",
+      "to": "ForkJoinPool-#-",
+      "per_request": 1.4742
+    },
+    {
+      "from": "outside: postgres",
+      "to": "Read-Poller",
+      "per_request": 0.9552
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: epollEventLoopG",
+      "per_request": 0.8993
+    },
+    {
+      "from": "outside: epollEventLoopG",
+      "to": "carrier/native-",
+      "per_request": 0.8391
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.7138
+    },
+    {
+      "from": "carrier/native-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.4826
+    },
+    {
+      "from": "VM Thread",
+      "to": "GC Thread##",
+      "per_request": 0.0007
+    },
+    {
+      "from": "outside: swapper",
+      "to": "exeris/jfr-comm",
+      "per_request": 0.0005
+    }
+  ]
+}

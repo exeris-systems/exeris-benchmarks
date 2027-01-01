@@ -1,0 +1,5 @@
+start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us,connections_used,schedule_lag_gate
+0,31.14,71.74,7.066,1.9682,2.0009,19.0434,0.15,4.8929,1.3882,42/43/43,hyperfoil,0.079,0.3856,101,fail
+133,31.53,70.86,7.0871,1.9727,2.0008,19.0673,0.154,4.8895,1.3754,43/43/42,hyperfoil,0.038,0.393,48,pass
+267,35.26,67.19,7.0971,1.928,2.0008,19.0327,0.151,4.9096,1.3533,42/43/43,hyperfoil,0.033,0.4028,60,pass
+400,35.83,66.87,7.0775,1.9747,2.0006,19.0597,0.151,4.9283,1.3594,43/43/42,hyperfoil,0.051,0.3971,53,fail

@@ -1,0 +1,304 @@
+{
+  "kind": "diagnostic",
+  "label": "DIAGNOSTIC ONLY - not a benchmark result, not a comparison",
+  "diagnostic_mode": "transport-cost",
+  "comparison_eligible": false,
+  "server": "quarkus-tuned",
+  "generator": "hyperfoil-random",
+  "trial": 1,
+  "endpoint": "GET /api/v1/user?id=1",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "single-guest-loopback",
+  "workload_contract": "fixed_contract_lab_loopback_h1_single_read_v1",
+  "driver_threads": 4,
+  "client_connections_requested": 128,
+  "guest_cpus": {
+    "sut": "0-3",
+    "db": "4-11",
+    "loadgen": "12-19"
+  },
+  "body_sha256": "7fdbd212789a58e13362de071dd5b7576f5971f55300d6aae265c29f37b227e0",
+  "jar_sha256": "a92c807917c8f4953da29b842df79157d901278b9cf47c39a74c1e5dadd9195e",
+  "command_line": "/opt/jdk25/bin/java -Dquarkus.http.idle-timeout=30M -jar targets/quarkus-benchmark-app-tuned/target/quarkus-benchmark-app-tuned-1.0.0-SNAPSHOT-runner.jar ",
+  "warmup_errors": "",
+  "sample": 4,
+  "window_us": [
+    1798754513996146,
+    1798754574011690
+  ],
+  "requested_rate": 12000,
+  "achieved_rate": 11973.2,
+  "window_seconds": 60.016,
+  "requests": 718580,
+  "requests_from": "bytes received by the server's connections",
+  "syscall_window_seconds": 20.001,
+  "client_connections": 128,
+  "client_connections_used": 80,
+  "client_connections_replaced": 0,
+  "db_connections": null,
+  "client_side_per_request": {
+    "segments_sent": 1.0,
+    "segments_received": 1.0103,
+    "segments_with_data_sent": 1.0,
+    "segments_with_data_received": 1.0,
+    "segments_without_data_sent": 0.0,
+    "bytes_sent": 115.0,
+    "bytes_received": 56.0
+  },
+  "database_side_per_request": null,
+  "syscalls_per_request": {
+    "total": 27.3012,
+    "by_name": {
+      "futex": 9.1274,
+      "epoll_wait": 4.7872,
+      "read": 4.0878,
+      "epoll_ctl": 3.8568,
+      "write": 2.4445,
+      "recvfrom": 0.9988,
+      "sendto": 0.9988,
+      "epoll_pwait2": 0.9951,
+      "clock_nanosleep": 0.0001,
+      "sched_yield": 0.0001,
+      "other": 0.0047
+    }
+  },
+  "cpu_us_per_request": {
+    "user": 77.51,
+    "system": 86.78
+  },
+  "target_cpus": {
+    "us_per_request": {
+      "user": 71.06,
+      "system": 55.97,
+      "irq": 0.0,
+      "softirq": 26.82
+    },
+    "busy_pct": 49.58,
+    "steal_pct": 0.139
+  },
+  "thread_counters": {
+    "status": "measured",
+    "window_us": [
+      1798754513993563,
+      1798754574027300
+    ],
+    "requests": 718580,
+    "note": "read from /proc before and after the window; threads that ended inside it are not counted",
+    "voluntary_per_request": 5.4039,
+    "nonvoluntary_per_request": 0.0517,
+    "migrations_per_request": 1.3561,
+    "cpus_allowed": [
+      "0-3"
+    ],
+    "threads": [
+      {
+        "tid": 118425,
+        "name": "GC Thread#0",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0019,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0006
+      },
+      {
+        "tid": 118428,
+        "name": "G1 Refine#0",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0016,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0007
+      },
+      {
+        "tid": 118429,
+        "name": "G1 Service",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0005,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0002
+      },
+      {
+        "tid": 118433,
+        "name": "VM Thread",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0021,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0004
+      },
+      {
+        "tid": 118434,
+        "name": "Reference Handl",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0002,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0001
+      },
+      {
+        "tid": 118438,
+        "name": "Monitor Deflati",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0003,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0001
+      },
+      {
+        "tid": 118445,
+        "name": "GC Thread#1",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0019,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0007
+      },
+      {
+        "tid": 118446,
+        "name": "GC Thread#2",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0019,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0006
+      },
+      {
+        "tid": 118447,
+        "name": "GC Thread#3",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0019,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0007
+      },
+      {
+        "tid": 118450,
+        "name": "agroal-11",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0001,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0
+      },
+      {
+        "tid": 118451,
+        "name": "vert.x-eventloo",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.8007,
+        "nonvoluntary_per_request": 0.0147,
+        "migrations_per_request": 0.1857
+      },
+      {
+        "tid": 118459,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.8737,
+        "nonvoluntary_per_request": 0.0081,
+        "migrations_per_request": 0.2343
+      },
+      {
+        "tid": 118466,
+        "name": "MasterPoller",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.0965,
+        "nonvoluntary_per_request": 0.0045,
+        "migrations_per_request": 0.2294
+      },
+      {
+        "tid": 118467,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.8734,
+        "nonvoluntary_per_request": 0.0083,
+        "migrations_per_request": 0.235
+      },
+      {
+        "tid": 118468,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.8732,
+        "nonvoluntary_per_request": 0.008,
+        "migrations_per_request": 0.2337
+      },
+      {
+        "tid": 118469,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.8739,
+        "nonvoluntary_per_request": 0.0078,
+        "migrations_per_request": 0.2339
+      }
+    ]
+  },
+  "connections_per_selector": "128",
+  "arrivals": {
+    "seconds": 9.974,
+    "rate": 12013.4,
+    "dropped_by_kernel": 0,
+    "connections_seen": 73,
+    "schedule_deviation_ms": 42.45,
+    "dispersion_per_1ms": 1.028,
+    "dispersion_per_100us": 1.206,
+    "share_of_gaps_up_to_20us": 0.4693,
+    "gap_us": {
+      "p10": 11.0,
+      "p50": 45.1,
+      "p90": 204.1,
+      "p99": 403.9,
+      "max": 1405.0
+    },
+    "gap_share": {
+      "0-5us": 0.0033,
+      "5-10us": 0.0345,
+      "10-20us": 0.4314,
+      "20-50us": 0.0329,
+      "50-100us": 0.1527,
+      "100-200us": 0.2396,
+      "200-500us": 0.1022,
+      "500-1000us": 0.0032,
+      "1000-2000us": 0.0,
+      "2000-5000us": 0.0,
+      "5000us+": 0.0
+    },
+    "p99_per_1ms": 21,
+    "empty_100us_share": 0.349
+  },
+  "generator_health": {
+    "generator": "hyperfoil-random",
+    "window_us": [
+      1798754513969708,
+      1798754574049823
+    ],
+    "cpu_seconds": 27.66,
+    "cpu_cores": 0.46,
+    "epoll": {
+      "calls_per_second": {
+        "epoll_wait": 115,
+        "epoll_pwait": 0,
+        "epoll_pwait2": 27365
+      },
+      "used": "epoll_pwait2"
+    },
+    "remarks": [],
+    "version": "0.30.0",
+    "commit": "7a75956d508d3c78075bbe328864fe8a45aeefbc",
+    "connection_errors": 0,
+    "connection_errors_allowed": 200,
+    "requests": 1245408,
+    "measured_seconds": 104.006,
+    "blocked_time_ms": 0.0,
+    "failures": [],
+    "safepoints": {
+      "count": 11,
+      "total_ms": 0.387,
+      "max_ms": 0.093,
+      "gc_count": 0
+    },
+    "collector": "Z Garbage Collector",
+    "jvm_version": "OpenJDK 64-Bit Server VM version 25.0.4+7-LTS",
+    "jvm_flags": "-XX:-AOTInvokeDynamicLinking -XX:-AOTRecordTraining -XX:-AOTReplayTraining -XX:CICompilerCount=4 -XX:InitialHeapSize=262144000 -XX:-IntelJccErratumMitigation -XX:MaxHeapSize=4192206848 -XX:MinHeapDeltaBytes=2097152 -XX:MinHeapSize=8388608 -XX:NonNMethodCodeHeapSize=5840896 -XX:NonProfiledCodeHeapSize=122912768 -XX:ProfiledCodeHeapSize=122912768 -XX:ReservedCodeCacheSize=251666432 -XX:+SegmentedCodeCache -XX:SoftMaxHeapSize=3772986163 -XX:-THPStackMitigation -XX:-UseCompressedOops -XX:-UseNUMA -XX:-UseNUMAInterleaving -XX:+UseZGC -XX:X86ICacheSync=3 -XX:ZOldGCThreads=2 -XX:ZYoungGCThreads=2 "
+  },
+  "schedule_lag": {
+    "rate_error_pct": 0.112,
+    "deviation_ms": null,
+    "blocked_ms_per_s": 0.0,
+    "thresholds": {
+      "rate_error_max_pct": 1.367,
+      "deviation_max_ms": 5.0,
+      "blocked_max_ms_per_s": 1.0
+    },
+    "failed": [],
+    "gate": "pass"
+  }
+}

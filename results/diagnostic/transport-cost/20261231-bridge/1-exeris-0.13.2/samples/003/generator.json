@@ -1,0 +1,17 @@
+{
+  "generator": "wrk2",
+  "window_us": [
+    1798730895467725,
+    1798731015547327
+  ],
+  "cpu_seconds": 43.62,
+  "cpu_cores": 0.363,
+  "epoll": {
+    "calls_per_second": {
+      "epoll_wait": 27896,
+      "epoll_pwait": 0,
+      "epoll_pwait2": 0
+    },
+    "used": "epoll_wait"
+  }
+}

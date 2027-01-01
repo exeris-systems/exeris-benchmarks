@@ -1,0 +1,18 @@
+{
+  "schema_version": "1",
+  "redacted_at": "2027-01-01T11:05:27Z",
+  "files_checked": 167,
+  "files_changed": 1,
+  "classes": [
+    {
+      "class": "host-name",
+      "replacements": [
+        ""
+      ],
+      "files": 1,
+      "occurrences": 1
+    }
+  ],
+  "checksums_after_redaction": "post-redaction.sha256",
+  "note": "Only the listed identifiers were replaced; no other byte differs from the tool output. Checksum files made before redaction describe the files before it."
+}

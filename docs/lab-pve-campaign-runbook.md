@@ -454,4 +454,7 @@ RSS is not a footprint figure: these arms set no heap size, so RSS records what 
 committed. Do not quote it as footprint (see "Metric selection on a DB-bound contract" in
 [kernel-version-axis-0.10.2-vs-0.11.0.md](kernel-version-axis-0.10.2-vs-0.11.0.md)).
 
-Attribution line for reports: **measured in the IoT laboratory of WSB Merito University, Gdańsk.**
+Before a campaign directory is committed, replace the guests' addresses, machine ids, boot ids and
+the identifying part of their host names with `tools/redact-result-identifiers.sh` (see
+"Redaction of identifiers" in `results/README.md`); the rules file with the identifiers stays on the
+operator's machine.

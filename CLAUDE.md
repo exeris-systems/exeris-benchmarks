@@ -71,7 +71,7 @@ Layer responsibilities:
 - **`targets/`** — runnable benchmark apps. Targets are launched externally (the harness does not start them); `targets/launcher-sync-wrapper.sh` only synchronizes readiness for two pre-launched targets and writes timestamps. Common contract: `EXERIS_DB_*`, `EXERIS_PORT`, `java -jar target/<artifact>.jar`.
 - **`micro/jmh/`** — standalone Maven module producing `target/benchmarks.jar` (uber-jar with JMH launcher). It imports Exeris artifacts as dependencies and contains no product source. Stubs marked `// TODO: replace with ExerisXxx(...)` are intentionally wired against snapshots from GitHub Packages.
 - **`compat/`** — pure-mode vs compatibility-mode overhead measurements; results from the two modes **must be stored separately** and labeled.
-- **`results/`** — `raw/` holds unmodified tool output and is committed for traceability; the sibling directories are derived or per-track archives.
+- **`results/`** — `raw/` holds unmodified tool output and is committed for traceability — the one permitted change is the documented redaction of network and machine identifiers (`results/README.md`, `tools/redact-result-identifiers.sh`); the sibling directories are derived or per-track archives.
 - **`baselines/<repo>/<mode>/<hardware>.json`** — regression references. Update policy in `docs/regression-policy.md`. **Never** update silently to hide a regression.
 - **`tools/`** — `tools/bench/` manifest-driven runners (TLS/JMH), `tools/matrix/` matrix manifests, plus standalone helpers.
 - **`enterprise/`** — parallel tree mirroring the public one, for the Enterprise track. Subject to confidentiality guard; not part of the public docs path.

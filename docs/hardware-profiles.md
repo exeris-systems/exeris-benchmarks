@@ -245,8 +245,7 @@ baseline source.
 ## lab-pve-vm-amd64
 
 Three KVM guests on one Proxmox VE host, one guest per role: system under test,
-database, load generator. The host, `pve3`, stands in the IoT laboratory of WSB Merito
-University, Gdańsk, and is shared laboratory equipment. Used for exploratory runs in
+database, load generator. The host, `pve3`, is shared laboratory equipment. Used for exploratory runs in
 which the three roles are separated by a (virtual) network instead of sharing one OS
 instance. **`execution_class` is `exploratory`**: never a baseline source, never a
 `CLAIMS.md` source, never a cross-runtime comparison. The rule for what evidence of this

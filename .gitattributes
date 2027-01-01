@@ -1,5 +1,7 @@
 # results/raw/ is contractually "unmodified tool output, committed for traceability"
-# (CLAUDE.md, docs/benchmark-philosophy.md). Git's default text handling breaks that
+# (CLAUDE.md, results/README.md). The one change the contract allows is the documented
+# redaction of network and machine identifiers (results/README.md), which replaces the
+# identifier and nothing else, so the reasoning below holds for redacted files too. Git's default text handling breaks that
 # contract quietly: endpoint-diag captures are `curl -i` dumps whose HTTP response
 # headers are CRLF-terminated *because CRLF is the wire format*, and normalising them
 # to LF rewrites the evidence on the way into the index. The bytes committed would no

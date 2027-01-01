@@ -17,7 +17,8 @@ results/
 
 ## What goes here
 
-- `raw/` — unmodified output from wrk, h2load, k6, JMH. Committed for traceability.
+- `raw/` — unmodified output from wrk, h2load, k6, JMH. Committed for traceability. One change is
+  allowed, see "Redaction of identifiers" below.
 - `reports/` — human-readable Markdown summaries and generated report bundles.
 - `history/` — archived per-run results for long-term trend tracking.
 - `reports/protocol-matrix.md` — protocol and comparison report output path.
@@ -100,3 +101,20 @@ GC/heap comparisons are publishable only when these model labels are present wit
 Raw files can be large. If raw/ becomes too large, consider adding large files to
 `.gitignore` and archiving them externally, keeping only `reports/` and `history/`
 in git.
+
+## Redaction of identifiers
+
+Output under `raw/` may have network and machine identifiers replaced before it is committed:
+guest or host addresses, machine ids, boot ids, and the part of a host name that identifies a
+person or an institution. Nothing else may be changed, and a redacted directory says so itself:
+
+- `tools/redact-result-identifiers.sh <result-dir> <rules file>` does the replacement. The rules
+  file holds the identifiers and stays outside the repository.
+- `redaction-manifest.json` in the directory lists the classes replaced, the replacement strings,
+  and per class the number of files and occurrences. It does not hold the identifiers.
+- `post-redaction.sha256` in the directory holds the SHA-256 of every file after redaction. A
+  checksum file written before redaction (a campaign's `copy-off/*.sha256`) stays beside it
+  unchanged and describes the files before redaction, so a file that held an identifier does not
+  match its earlier entry.
+
+A directory without `redaction-manifest.json` is unmodified tool output.

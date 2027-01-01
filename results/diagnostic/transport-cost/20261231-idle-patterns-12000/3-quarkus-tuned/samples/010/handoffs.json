@@ -1,0 +1,147 @@
+{
+  "kind": "thread-handoffs",
+  "futex_seconds": 5.0,
+  "wakeup_seconds": 2.0,
+  "futex_per_request": {
+    "all": 12.4587,
+    "wait": 4.1567,
+    "wake": 8.3021
+  },
+  "threads": [
+    {
+      "thread": "ForkJoinPool-#-",
+      "futex": 9.8446,
+      "futex_wait": 4.1398,
+      "futex_wake": 5.7048
+    },
+    {
+      "thread": "MasterPoller",
+      "futex": 1.7834,
+      "futex_wait": 0.0009,
+      "futex_wake": 1.7825
+    },
+    {
+      "thread": "vert.x-eventloo",
+      "futex": 0.7945,
+      "futex_wait": 0.0008,
+      "futex_wake": 0.7937
+    },
+    {
+      "thread": "GC Thread##",
+      "futex": 0.0143,
+      "futex_wait": 0.0095,
+      "futex_wake": 0.0049
+    },
+    {
+      "thread": "VM Thread",
+      "futex": 0.0114,
+      "futex_wait": 0.0023,
+      "futex_wake": 0.0091
+    },
+    {
+      "thread": "Reference Handl",
+      "futex": 0.0045,
+      "futex_wait": 0.0004,
+      "futex_wake": 0.0041
+    },
+    {
+      "thread": "G# Refine##",
+      "futex": 0.0038,
+      "futex_wait": 0.0019,
+      "futex_wake": 0.0019
+    },
+    {
+      "thread": "G# Service",
+      "futex": 0.0011,
+      "futex_wait": 0.0006,
+      "futex_wake": 0.0006
+    },
+    {
+      "thread": "Monitor Deflati",
+      "futex": 0.0007,
+      "futex_wait": 0.0003,
+      "futex_wake": 0.0003
+    }
+  ],
+  "wakeups_per_request": {
+    "all": 9.5405,
+    "inside_server": 4.7104
+  },
+  "wakeups": [
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "outside: postgres",
+      "per_request": 2.0016
+    },
+    {
+      "from": "MasterPoller",
+      "to": "ForkJoinPool-#-",
+      "per_request": 1.7973
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "ForkJoinPool-#-",
+      "per_request": 1.561
+    },
+    {
+      "from": "outside: postgres",
+      "to": "MasterPoller",
+      "per_request": 1.3001
+    },
+    {
+      "from": "vert.x-eventloo",
+      "to": "outside: epollEventLoopG",
+      "per_request": 0.8311
+    },
+    {
+      "from": "vert.x-eventloo",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.7834
+    },
+    {
+      "from": "outside: epollEventLoopG",
+      "to": "vert.x-eventloo",
+      "per_request": 0.6961
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "vert.x-eventloo",
+      "per_request": 0.5549
+    },
+    {
+      "from": "VM Thread",
+      "to": "GC Thread##",
+      "per_request": 0.0069
+    },
+    {
+      "from": "GC Thread##",
+      "to": "VM Thread",
+      "per_request": 0.0018
+    },
+    {
+      "from": "GC Thread##",
+      "to": "GC Thread##",
+      "per_request": 0.001
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "G# Refine##",
+      "per_request": 0.0006
+    },
+    {
+      "from": "outside: swapper",
+      "to": "G# Refine##",
+      "per_request": 0.0006
+    },
+    {
+      "from": "ForkJoinPool-#-",
+      "to": "MasterPoller",
+      "per_request": 0.0005
+    },
+    {
+      "from": "VM Thread",
+      "to": "ForkJoinPool-#-",
+      "per_request": 0.0005
+    }
+  ]
+}

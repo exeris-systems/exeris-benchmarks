@@ -1,0 +1,35 @@
+{
+  "generator": "hyperfoil-random",
+  "window_us": [
+    1798754513969708,
+    1798754574049823
+  ],
+  "cpu_seconds": 27.66,
+  "cpu_cores": 0.46,
+  "epoll": {
+    "calls_per_second": {
+      "epoll_wait": 115,
+      "epoll_pwait": 0,
+      "epoll_pwait2": 27365
+    },
+    "used": "epoll_pwait2"
+  },
+  "remarks": [],
+  "version": "0.30.0",
+  "commit": "7a75956d508d3c78075bbe328864fe8a45aeefbc",
+  "connection_errors": 0,
+  "connection_errors_allowed": 200,
+  "requests": 1245408,
+  "measured_seconds": 104.006,
+  "blocked_time_ms": 0.0,
+  "failures": [],
+  "safepoints": {
+    "count": 11,
+    "total_ms": 0.387,
+    "max_ms": 0.093,
+    "gc_count": 0
+  },
+  "collector": "Z Garbage Collector",
+  "jvm_version": "OpenJDK 64-Bit Server VM version 25.0.4+7-LTS",
+  "jvm_flags": "-XX:-AOTInvokeDynamicLinking -XX:-AOTRecordTraining -XX:-AOTReplayTraining -XX:CICompilerCount=4 -XX:InitialHeapSize=262144000 -XX:-IntelJccErratumMitigation -XX:MaxHeapSize=4192206848 -XX:MinHeapDeltaBytes=2097152 -XX:MinHeapSize=8388608 -XX:NonNMethodCodeHeapSize=5840896 -XX:NonProfiledCodeHeapSize=122912768 -XX:ProfiledCodeHeapSize=122912768 -XX:ReservedCodeCacheSize=251666432 -XX:+SegmentedCodeCache -XX:SoftMaxHeapSize=3772986163 -XX:-THPStackMitigation -XX:-UseCompressedOops -XX:-UseNUMA -XX:-UseNUMAInterleaving -XX:+UseZGC -XX:X86ICacheSync=3 -XX:ZOldGCThreads=2 -XX:ZYoungGCThreads=2 "
+}

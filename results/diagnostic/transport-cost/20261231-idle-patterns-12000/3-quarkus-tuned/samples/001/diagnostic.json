@@ -1,0 +1,453 @@
+{
+  "kind": "diagnostic",
+  "label": "DIAGNOSTIC ONLY - not a benchmark result, not a comparison",
+  "diagnostic_mode": "transport-cost",
+  "comparison_eligible": false,
+  "server": "quarkus-tuned",
+  "generator": "hyperfoil",
+  "trial": 3,
+  "endpoint": "GET /api/v1/user?id=1",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "single-guest-loopback",
+  "workload_contract": "fixed_contract_lab_loopback_h1_single_read_v1",
+  "driver_threads": 4,
+  "client_connections_requested": 128,
+  "guest_cpus": {
+    "sut": "0-3",
+    "db": "4-11",
+    "loadgen": "12-19"
+  },
+  "body_sha256": "7fdbd212789a58e13362de071dd5b7576f5971f55300d6aae265c29f37b227e0",
+  "jar_sha256": "a92c807917c8f4953da29b842df79157d901278b9cf47c39a74c1e5dadd9195e",
+  "command_line": "/opt/jdk25/bin/java -Dquarkus.http.idle-timeout=30M -jar targets/quarkus-benchmark-app-tuned/target/quarkus-benchmark-app-tuned-1.0.0-SNAPSHOT-runner.jar ",
+  "warmup_errors": "",
+  "sample": 1,
+  "window_us": [
+    1798759859853445,
+    1798759919868978
+  ],
+  "requested_rate": 12000,
+  "achieved_rate": 12000.0,
+  "window_seconds": 60.016,
+  "requests": 720189,
+  "requests_from": "bytes received by the server's connections",
+  "syscall_window_seconds": 20.001,
+  "client_connections": 128,
+  "client_connections_used": 82,
+  "client_connections_replaced": 0,
+  "db_connections": null,
+  "client_side_per_request": {
+    "segments_sent": 1.0,
+    "segments_received": 1.0132,
+    "segments_with_data_sent": 1.0,
+    "segments_with_data_received": 1.0,
+    "segments_without_data_sent": 0.0,
+    "bytes_sent": 115.0,
+    "bytes_received": 51.0
+  },
+  "database_side_per_request": null,
+  "syscalls_per_request": {
+    "total": 27.4997,
+    "by_name": {
+      "futex": 10.8194,
+      "read": 4.2193,
+      "epoll_wait": 3.3501,
+      "epoll_ctl": 3.1357,
+      "write": 2.724,
+      "epoll_pwait2": 1.2449,
+      "sendto": 1.0003,
+      "recvfrom": 1.0003,
+      "clock_nanosleep": 0.0001,
+      "sched_yield": 0.0001,
+      "other": 0.0054
+    }
+  },
+  "cpu_us_per_request": {
+    "user": 100.47,
+    "system": 84.73
+  },
+  "target_cpus": {
+    "us_per_request": {
+      "user": 121.9,
+      "system": 76.52,
+      "irq": 0.0,
+      "softirq": 40.16
+    },
+    "busy_pct": 64.6,
+    "steal_pct": 0.128
+  },
+  "thread_counters": {
+    "status": "measured",
+    "window_us": [
+      1798759859850870,
+      1798759919884527
+    ],
+    "requests": 720189,
+    "note": "read from /proc before and after the window; threads that ended inside it are not counted",
+    "voluntary_per_request": 6.7185,
+    "nonvoluntary_per_request": 0.015,
+    "migrations_per_request": 1.9076,
+    "cpus_allowed": [
+      "0-3"
+    ],
+    "threads": [
+      {
+        "tid": 133935,
+        "name": "GC Thread#0",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0023,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0008
+      },
+      {
+        "tid": 133938,
+        "name": "G1 Refine#0",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0018,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0009
+      },
+      {
+        "tid": 133939,
+        "name": "G1 Service",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0006,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0002
+      },
+      {
+        "tid": 133943,
+        "name": "VM Thread",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0025,
+        "nonvoluntary_per_request": 0.0001,
+        "migrations_per_request": 0.0004
+      },
+      {
+        "tid": 133944,
+        "name": "Reference Handl",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0002,
+        "nonvoluntary_per_request": 0.0001,
+        "migrations_per_request": 0.0001
+      },
+      {
+        "tid": 133948,
+        "name": "Monitor Deflati",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0003,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0002
+      },
+      {
+        "tid": 133955,
+        "name": "GC Thread#1",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0023,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0008
+      },
+      {
+        "tid": 133956,
+        "name": "GC Thread#2",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0023,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0008
+      },
+      {
+        "tid": 133957,
+        "name": "GC Thread#3",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 0.0022,
+        "nonvoluntary_per_request": 0.0,
+        "migrations_per_request": 0.0007
+      },
+      {
+        "tid": 133961,
+        "name": "vert.x-eventloo",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.403,
+        "nonvoluntary_per_request": 0.0051,
+        "migrations_per_request": 0.2578
+      },
+      {
+        "tid": 133969,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.0435,
+        "nonvoluntary_per_request": 0.0024,
+        "migrations_per_request": 0.3183
+      },
+      {
+        "tid": 133976,
+        "name": "MasterPoller",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.1272,
+        "nonvoluntary_per_request": 0.0004,
+        "migrations_per_request": 0.371
+      },
+      {
+        "tid": 133977,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.0431,
+        "nonvoluntary_per_request": 0.0024,
+        "migrations_per_request": 0.319
+      },
+      {
+        "tid": 133978,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.0433,
+        "nonvoluntary_per_request": 0.0022,
+        "migrations_per_request": 0.3187
+      },
+      {
+        "tid": 133979,
+        "name": "ForkJoinPool-1-",
+        "cpus_allowed": "0-3",
+        "voluntary_per_request": 1.0436,
+        "nonvoluntary_per_request": 0.0023,
+        "migrations_per_request": 0.3178
+      }
+    ]
+  },
+  "connections_per_selector": "128",
+  "arrivals": {
+    "seconds": 9.929,
+    "rate": 12000.0,
+    "dropped_by_kernel": 0,
+    "connections_seen": 54,
+    "schedule_deviation_ms": 0.789,
+    "dispersion_per_1ms": 0.001,
+    "dispersion_per_100us": 0.232,
+    "share_of_gaps_up_to_20us": 0.0064,
+    "gap_us": {
+      "p10": 44.8,
+      "p50": 83.0,
+      "p90": 122.1,
+      "p99": 143.1,
+      "max": 736.0
+    },
+    "gap_share": {
+      "0-5us": 0.0,
+      "5-10us": 0.0002,
+      "10-20us": 0.0061,
+      "20-50us": 0.1019,
+      "50-100us": 0.7178,
+      "100-200us": 0.1738,
+      "200-500us": 0.0,
+      "500-1000us": 0.0,
+      "1000-2000us": 0.0,
+      "2000-5000us": 0.0,
+      "5000us+": 0.0
+    },
+    "p99_per_1ms": 12,
+    "empty_100us_share": 0.0591
+  },
+  "generator_health": {
+    "generator": "hyperfoil",
+    "window_us": [
+      1798759859826583,
+      1798759919907101
+    ],
+    "cpu_seconds": 25.8,
+    "cpu_cores": 0.429,
+    "epoll": {
+      "calls_per_second": {
+        "epoll_wait": 512,
+        "epoll_pwait": 0,
+        "epoll_pwait2": 27260
+      },
+      "used": "epoll_pwait2"
+    },
+    "remarks": [],
+    "version": "0.30.0",
+    "commit": "7a75956d508d3c78075bbe328864fe8a45aeefbc",
+    "connection_errors": 0,
+    "connection_errors_allowed": 200,
+    "requests": 1403993,
+    "measured_seconds": 117.006,
+    "blocked_time_ms": 0.0,
+    "failures": [],
+    "safepoints": {
+      "count": 0,
+      "total_ms": 0,
+      "max_ms": 0,
+      "gc_count": 0
+    },
+    "collector": "Z Garbage Collector",
+    "jvm_version": "OpenJDK 64-Bit Server VM version 25.0.4+7-LTS",
+    "jvm_flags": "-XX:-AOTInvokeDynamicLinking -XX:-AOTRecordTraining -XX:-AOTReplayTraining -XX:CICompilerCount=4 -XX:InitialHeapSize=262144000 -XX:-IntelJccErratumMitigation -XX:MaxHeapSize=4192206848 -XX:MinHeapDeltaBytes=2097152 -XX:MinHeapSize=8388608 -XX:NonNMethodCodeHeapSize=5840896 -XX:NonProfiledCodeHeapSize=122912768 -XX:ProfiledCodeHeapSize=122912768 -XX:ReservedCodeCacheSize=251666432 -XX:+SegmentedCodeCache -XX:SoftMaxHeapSize=3772986163 -XX:-THPStackMitigation -XX:-UseCompressedOops -XX:-UseNUMA -XX:-UseNUMAInterleaving -XX:+UseZGC -XX:X86ICacheSync=3 -XX:ZOldGCThreads=2 -XX:ZYoungGCThreads=2 "
+  },
+  "schedule_lag": {
+    "rate_error_pct": 0.0,
+    "deviation_ms": 0.789,
+    "blocked_ms_per_s": 0.0,
+    "thresholds": {
+      "rate_error_max_pct": 0.5,
+      "deviation_max_ms": 5.0,
+      "blocked_max_ms_per_s": 1.0
+    },
+    "failed": [],
+    "gate": "pass"
+  },
+  "handoffs": {
+    "kind": "thread-handoffs",
+    "futex_seconds": 5.0,
+    "wakeup_seconds": 2.0,
+    "futex_per_request": {
+      "all": 12.0731,
+      "wait": 4.0281,
+      "wake": 8.0449
+    },
+    "threads": [
+      {
+        "thread": "ForkJoinPool-#-",
+        "futex": 10.1384,
+        "futex_wait": 4.0114,
+        "futex_wake": 6.1269
+      },
+      {
+        "thread": "MasterPoller",
+        "futex": 1.0665,
+        "futex_wait": 0.0006,
+        "futex_wake": 1.0659
+      },
+      {
+        "thread": "vert.x-eventloo",
+        "futex": 0.8323,
+        "futex_wait": 0.0008,
+        "futex_wake": 0.8316
+      },
+      {
+        "thread": "GC Thread##",
+        "futex": 0.0146,
+        "futex_wait": 0.0097,
+        "futex_wake": 0.0049
+      },
+      {
+        "thread": "VM Thread",
+        "futex": 0.0113,
+        "futex_wait": 0.0023,
+        "futex_wake": 0.009
+      },
+      {
+        "thread": "Reference Handl",
+        "futex": 0.0041,
+        "futex_wait": 0.0004,
+        "futex_wake": 0.0037
+      },
+      {
+        "thread": "G# Refine##",
+        "futex": 0.0037,
+        "futex_wait": 0.0018,
+        "futex_wake": 0.0018
+      },
+      {
+        "thread": "G# Service",
+        "futex": 0.0011,
+        "futex_wait": 0.0006,
+        "futex_wake": 0.0006
+      },
+      {
+        "thread": "Monitor Deflati",
+        "futex": 0.0007,
+        "futex_wait": 0.0003,
+        "futex_wake": 0.0003
+      }
+    ],
+    "wakeups_per_request": {
+      "all": 9.277,
+      "inside_server": 4.5744
+    },
+    "wakeups": [
+      {
+        "from": "ForkJoinPool-#-",
+        "to": "ForkJoinPool-#-",
+        "per_request": 2.107
+      },
+      {
+        "from": "ForkJoinPool-#-",
+        "to": "outside: postgres",
+        "per_request": 2.0015
+      },
+      {
+        "from": "outside: postgres",
+        "to": "MasterPoller",
+        "per_request": 1.1207
+      },
+      {
+        "from": "MasterPoller",
+        "to": "ForkJoinPool-#-",
+        "per_request": 1.0779
+      },
+      {
+        "from": "vert.x-eventloo",
+        "to": "outside: epollEventLoopG",
+        "per_request": 0.8811
+      },
+      {
+        "from": "vert.x-eventloo",
+        "to": "ForkJoinPool-#-",
+        "per_request": 0.8227
+      },
+      {
+        "from": "outside: epollEventLoopG",
+        "to": "vert.x-eventloo",
+        "per_request": 0.6979
+      },
+      {
+        "from": "ForkJoinPool-#-",
+        "to": "vert.x-eventloo",
+        "per_request": 0.5419
+      },
+      {
+        "from": "ForkJoinPool-#-",
+        "to": "MasterPoller",
+        "per_request": 0.0094
+      },
+      {
+        "from": "VM Thread",
+        "to": "GC Thread##",
+        "per_request": 0.0083
+      },
+      {
+        "from": "GC Thread##",
+        "to": "VM Thread",
+        "per_request": 0.0022
+      },
+      {
+        "from": "GC Thread##",
+        "to": "GC Thread##",
+        "per_request": 0.0013
+      },
+      {
+        "from": "outside: swapper",
+        "to": "G# Refine##",
+        "per_request": 0.0007
+      },
+      {
+        "from": "VM Thread",
+        "to": "ForkJoinPool-#-",
+        "per_request": 0.0007
+      },
+      {
+        "from": "VM Thread",
+        "to": "G# Service",
+        "per_request": 0.0005
+      },
+      {
+        "from": "VM Thread",
+        "to": "G# Refine##",
+        "per_request": 0.0005
+      },
+      {
+        "from": "ForkJoinPool-#-",
+        "to": "G# Refine##",
+        "per_request": 0.0005
+      }
+    ]
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "generator": "hyperfoil",
+  "window_us": [
+    1798764140745853,
+    1798764200829708
+  ],
+  "cpu_seconds": 41.58,
+  "cpu_cores": 0.692,
+  "epoll": {
+    "calls_per_second": {
+      "epoll_wait": 932,
+      "epoll_pwait": 0,
+      "epoll_pwait2": 39702
+    },
+    "used": "epoll_pwait2"
+  },
+  "remarks": [
+    "CPU 14 was used for 100% which is more than the threshold of 80%",
+    "CPU 19 was used for 100% which is more than the threshold of 80%"
+  ],
+  "version": "0.30.0",
+  "commit": "7a75956d508d3c78075bbe328864fe8a45aeefbc",
+  "connection_errors": 0,
+  "connection_errors_allowed": 200,
+  "requests": 2679982,
+  "measured_seconds": 134.005,
+  "blocked_time_ms": 369.166,
+  "failures": [
+    "test: Progress was blocked waiting for a free connection. Hint: increase http.sharedConnections."
+  ],
+  "safepoints": {
+    "count": 6,
+    "total_ms": 0.315,
+    "max_ms": 0.105,
+    "gc_count": 0
+  },
+  "collector": "Z Garbage Collector",
+  "jvm_version": "OpenJDK 64-Bit Server VM version 25.0.4+7-LTS",
+  "jvm_flags": "-XX:-AOTInvokeDynamicLinking -XX:-AOTRecordTraining -XX:-AOTReplayTraining -XX:CICompilerCount=4 -XX:InitialHeapSize=262144000 -XX:-IntelJccErratumMitigation -XX:MaxHeapSize=4192206848 -XX:MinHeapDeltaBytes=2097152 -XX:MinHeapSize=8388608 -XX:NonNMethodCodeHeapSize=5840896 -XX:NonProfiledCodeHeapSize=122912768 -XX:ProfiledCodeHeapSize=122912768 -XX:ReservedCodeCacheSize=251666432 -XX:+SegmentedCodeCache -XX:SoftMaxHeapSize=3772986163 -XX:-THPStackMitigation -XX:-UseCompressedOops -XX:-UseNUMA -XX:-UseNUMAInterleaving -XX:+UseZGC -XX:X86ICacheSync=3 -XX:ZOldGCThreads=2 -XX:ZYoungGCThreads=2 "
+}

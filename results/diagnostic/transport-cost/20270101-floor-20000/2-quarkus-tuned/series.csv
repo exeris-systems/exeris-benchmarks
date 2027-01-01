@@ -1,0 +1,9 @@
+start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us,connections_used,schedule_lag_gate
+0,12.77,38.0,4.4644,0.0003,0,8.1193,0.024,2.4872,0.0059,128,hyperfoil,0.037,0.4799,58,pass
+120,30.48,17.53,3.414,0.0075,0,6.7413,0.03,1.8141,0.1528,128,hyperfoil-random,1.042,0.6143,61,pass
+242,22.39,27.06,4.468,0.0002,0,8.1255,0.022,2.4937,0.0061,128,hyperfoil,0.003,0.4842,67,pass
+362,29.42,18.66,3.4168,0.0071,0,6.7499,0.017,1.8151,0.1522,128,hyperfoil-random,1.052,0.6156,62,pass
+483,16.65,33.61,4.4733,0.0002,0,8.1382,0.017,2.4832,0.0056,128,hyperfoil,0.004,0.4874,44,pass
+604,28.55,19.45,3.4046,0.0072,0,6.7338,0.03,1.8145,0.1528,128,hyperfoil-random,1.055,0.6195,70,pass
+725,22.94,26.51,4.4411,0.0007,0,8.2617,0.033,2.4981,0.0056,128,hyperfoil,0.009,0.4938,65,pass
+845,28.74,19.31,3.4046,0.0069,0,6.7281,0.026,1.8145,0.1526,128,hyperfoil-random,1.033,0.6135,85,pass

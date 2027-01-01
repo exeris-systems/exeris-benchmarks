@@ -105,7 +105,10 @@ Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
 
 **Thread layout on the hypervisor host.** Proxmox `affinity` keeps a guest's vhost and I/O threads on
 the same CPUs as its vCPUs, and under network load the guest sees that as steal. After every start of
-a guest, on your own machine, in the checkout, with root SSH to `pve3`:
+a guest, on your own machine, in the checkout, with root SSH to `pve3`: The host scripts name
+the guests `exb-sut`, `exb-db` and so on; where the guests of a host carry a suffix after that name, put
+`PVE_GUEST_NAME_SUFFIX=<suffix>` before `bash` in every command below and in the guest-creation
+commands of this runbook.
 
 ```bash
 L=scripts/pve-thread-layout.sh

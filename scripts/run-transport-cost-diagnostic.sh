@@ -244,7 +244,7 @@ finish_series() {  # <trial dir> <request bytes>
 }
 
 trial() {  # <server> <number>
-  local server="$1" port="${PORT[$1]}" dir="$OUT/$2-$1" pid_file="/tmp/exeris-transport-cost.pid" url body
+  local server="$1" port="${PORT[$1]}" dir="$OUT/$2-$1" pid_file="/tmp/exeris-transport-cost.pid" url body answered=0
   mkdir -p "$dir"
   echo "== trial $2: $server"
   on "$DB_HOST" sudo -n systemctl set-property --runtime postgresql@16-main "AllowedCPUs=$DB"
@@ -268,8 +268,9 @@ trial() {  # <server> <number>
   )
   PID="$(cat "$pid_file")"; rm -f "$pid_file"
   url="http://${TARGET_ADDRESS}:${port}${URL_PATH}"
-  for _ in {1..60}; do body="$(curl -fsS "$url" 2>/dev/null)" && break; sleep 1; done
-  [[ -n "${body:-}" ]] || die "$server does not answer $url"
+  # A response without a body is an answer too: the status decides, not the length.
+  for _ in {1..60}; do body="$(curl -fsS "$url" 2>/dev/null)" && { answered=1; break; }; sleep 1; done
+  (( answered )) || die "$server does not answer $url"
   [[ "$(taskset -cp "$PID")" == *": $SUT" ]] || die "$server is not on CPUs $SUT"
   (( WAKE_STACKS == 0 )) || grep -qa -e '-XX:+PreserveFramePointer' "/proc/$PID/cmdline" \
     || die "--wake-stacks needs $server started with -XX:+PreserveFramePointer"

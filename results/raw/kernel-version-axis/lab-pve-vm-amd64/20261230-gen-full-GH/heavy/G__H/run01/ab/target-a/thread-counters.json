@@ -1,0 +1,169 @@
+{
+  "status": "measured",
+  "window_us": [
+    1798692483328743,
+    1798692603692206
+  ],
+  "requests": 1288051,
+  "note": "read from /proc before and after the window; threads that ended inside it are not counted",
+  "voluntary_per_request": 3.4711,
+  "nonvoluntary_per_request": 0.8853,
+  "migrations_per_request": 0.038,
+  "cpus_allowed": [
+    "0-3"
+  ],
+  "threads": [
+    {
+      "tid": 697471,
+      "name": "GC Thread#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.007,
+      "nonvoluntary_per_request": 0.0002,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697474,
+      "name": "G1 Refine#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0034,
+      "nonvoluntary_per_request": 0.0002,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697475,
+      "name": "G1 Service",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0022,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0005
+    },
+    {
+      "tid": 697479,
+      "name": "VM Thread",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0082,
+      "nonvoluntary_per_request": 0.0026,
+      "migrations_per_request": 0.0003
+    },
+    {
+      "tid": 697484,
+      "name": "Monitor Deflati",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 697485,
+      "name": "C2 CompilerThre",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0001,
+      "nonvoluntary_per_request": 0.0006,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 697491,
+      "name": "GC Thread#1",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0069,
+      "nonvoluntary_per_request": 0.0002,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697492,
+      "name": "GC Thread#2",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.007,
+      "nonvoluntary_per_request": 0.0002,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697493,
+      "name": "GC Thread#3",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0069,
+      "nonvoluntary_per_request": 0.0002,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697495,
+      "name": "exeris-communit",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0005,
+      "nonvoluntary_per_request": 0.0001,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 697497,
+      "name": "exeris/jfr-comm",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0019,
+      "nonvoluntary_per_request": 0.0001,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 697498,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.2454,
+      "nonvoluntary_per_request": 0.0025,
+      "migrations_per_request": 0.0037
+    },
+    {
+      "tid": 697499,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.2453,
+      "nonvoluntary_per_request": 0.0025,
+      "migrations_per_request": 0.0037
+    },
+    {
+      "tid": 697500,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.2412,
+      "nonvoluntary_per_request": 0.0024,
+      "migrations_per_request": 0.0036
+    },
+    {
+      "tid": 697503,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.4077,
+      "nonvoluntary_per_request": 0.2142,
+      "migrations_per_request": 0.0011
+    },
+    {
+      "tid": 697583,
+      "name": "MasterPoller",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 1.0597,
+      "nonvoluntary_per_request": 0.0091,
+      "migrations_per_request": 0.0211
+    },
+    {
+      "tid": 697584,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.4085,
+      "nonvoluntary_per_request": 0.213,
+      "migrations_per_request": 0.0012
+    },
+    {
+      "tid": 697585,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.4091,
+      "nonvoluntary_per_request": 0.2169,
+      "migrations_per_request": 0.0011
+    },
+    {
+      "tid": 697586,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.4093,
+      "nonvoluntary_per_request": 0.2203,
+      "migrations_per_request": 0.0011
+    }
+  ]
+}

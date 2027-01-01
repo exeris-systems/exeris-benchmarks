@@ -1,0 +1,8 @@
+{
+  "hardware_profile": "lab-pve-vm-amd64",
+  "axis_id": "kernel-version-0.10.2-vs-0.11.0",
+  "topology": "single-host-vm-bridge",
+  "execution_class": "exploratory",
+  "execution_path": "exploratory-role-hosts",
+  "note": "One campaign directory holds trials of one hardware profile and one topology. Within-profile leg deltas from comparison_eligible steps only; not a published claim."
+}

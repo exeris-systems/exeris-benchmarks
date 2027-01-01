@@ -1,0 +1,47 @@
+{
+  "timestamp": "2026-12-31T14:10:59Z",
+  "benchmark_commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+  "target_commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+  "scenario_id": "entity-read-by-id",
+  "scenario_classification": "runtime-baseline-db-read-path",
+  "contract": "fixed_contract_lab_pve_h1_v1",
+  "jdk": {
+    "vendor": "temurin",
+    "version": "openjdk version \"25.0.4\" 2026-07-21 LTS"
+  },
+  "jvm_flags": [],
+  "hardware_profile_ref": "lab-pve-vm-amd64",
+  "kernel_version": "6.8.0-163-generic",
+  "os_scheduler": "eevdf",
+  "tool": {
+    "name": "wrk",
+    "version": "wrk debian/4.1.0-4build2 [epoll] Copyright (C) 2012 Will Glozer"
+  },
+  "axis_labels": {
+    "tier": "community",
+    "protocol_mode": "h1",
+    "benchmark_family": "runtime-wrk",
+    "transport_mode": "network-h1",
+    "execution_class": "exploratory",
+    "comparison_axis": "within-tier",
+    "claim_scope": "exploratory"
+  },
+  "mode": "baseline-db",
+  "wiring_model": "backend-mode:default-vt target-runtime-effective:community target-build:jvm",
+  "run_config": {
+    "threads": 4,
+    "connections": 128,
+    "warmup_seconds": 60,
+    "duration_seconds": 120,
+    "backend_network_mode": "host"
+  },
+  "seed_manifest_refs": {
+    "manifest_ref": "scenarios/entity-read-by-id/seed/seed-manifest.json",
+    "manifest_version": "1"
+  },
+  "syscall_count_window": {
+    "seconds": 20,
+    "position": "after_measurement",
+    "status": "measured"
+  }
+}

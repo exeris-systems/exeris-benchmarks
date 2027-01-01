@@ -1,0 +1,33 @@
+{
+  "claim_status": "comparison_eligible",
+  "reason": "all_gates_passed",
+  "final_reason": "ok",
+  "track_id": "track-lab-light-C__H-ba-05",
+  "pair_id": "C->H",
+  "pair_order": "ba",
+  "rejection_codes": [],
+  "failed_request_rate_pct": {
+    "target_a": "0.0",
+    "target_b": "0.0",
+    "threshold_pct": "0"
+  },
+  "latency_percentile_eligibility": {
+    "publishable": false,
+    "reason": "closed_loop_driver_at_saturation",
+    "driver_mode": "closed",
+    "cores_used_target_a": "3.9461",
+    "cores_used_target_b": "3.9457",
+    "pinned_cpus": "4",
+    "loadgen_cpu_target_a": {
+      "busy_pct": 13.289350737605119,
+      "max_cpu_busy_pct": 20.762058169608423,
+      "logical_cpus": 8
+    },
+    "loadgen_cpu_target_b": {
+      "busy_pct": 14.451615975706439,
+      "max_cpu_busy_pct": 23.26955980712397,
+      "logical_cpus": 8
+    },
+    "note": "Closed-loop percentiles at saturation are queue-depth/throughput, not service time. Throughput and resource metrics are unaffected. pinned_cpus is the SUT guest's vCPU count."
+  }
+}

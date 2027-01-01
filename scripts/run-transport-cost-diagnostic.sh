@@ -46,12 +46,16 @@
 #                        Hyperfoil run: a server that closes idle connections can close one as it is taken.
 #                        When the server closes idle connections, Hyperfoil's pool replaces them inside a
 #                        window; requests are then counted from Hyperfoil's own count, as a rate (requests_from)
-#          Schedule-lag gate, every window with a capture (schedule_lag in diagnostic.json, a column of series.csv):
-#                        the captured rate within BENCH_SCHEDULE_RATE_ERROR_MAX_PCT (0.5) of the requested one, for
-#                        random starts widened by three standard errors of the count; for wrk2 and hyperfoil the
-#                        arrivals within BENCH_SCHEDULE_DEVIATION_MAX_MS (5) of an even schedule; for Hyperfoil at
-#                        most BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S (1) of sessions waiting for a connection per
-#                        second. A failed window is kept and marked, and the run ends with status 1.
+#          Schedule-lag gate, every window with a capture (schedule_lag in diagnostic.json, two columns of series.csv).
+#                        CPU cost of a window is valid (gate) when the captured rate is within
+#                        BENCH_SCHEDULE_RATE_ERROR_MAX_PCT (0.05) of the requested one, for random starts within
+#                        BENCH_SCHEDULE_RANDOM_RATE_ERROR_MAX_PCT (0.5) widened by three standard errors of the
+#                        count, and the generator's report is sound. Latency of a window is valid (latency) when,
+#                        besides, the arrivals of wrk2 and hyperfoil are within BENCH_SCHEDULE_DEVIATION_MAX_MS
+#                        (8, interim) of an even schedule and Hyperfoil's sessions waited for a connection at most
+#                        BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S (1) per second. Every window reports the three
+#                        figures. A window that fails the gate is kept and marked, and the run ends with status 1;
+#                        thresholds_basis in each window names the date and the calibration they rest on.
 #          --handoffs S  (0) after the capture of a trial or of each --reconnect sample: S seconds of futex calls
 #                        per thread (all, waits, wakes) and 2 s of every wake-up in the guest (sched:sched_waking),
 #                        kept as wake-ups per request between named threads (handoffs.json)

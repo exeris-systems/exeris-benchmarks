@@ -56,24 +56,49 @@ def delta(directory, name, fixed, replaced=False):
     return (t1 - t0) / 1e6, total, before, after
 
 
+# The thresholds below are in force since this date. Their basis is the calibration against an endpoint
+# without database access (32 windows at 20,000 and 12,000 requests a second, both runtimes): no blocked
+# time in any window, a rate error of at most 0.001 % for even starts, a deviation of up to 5.5 ms.
+GATE_BASIS = {"in_force_since": "2027-01-01",
+              "calibration": ["20270101-floor-20000", "20270101-floor-12000"],
+              "interim": ["deviation_max_ms"],
+              "before": {"rate_error_max_pct": 0.5, "deviation_max_ms": 5, "blocked_max_ms_per_s": 1,
+                         "rule": "one gate: every threshold required"}}
+
+
 def schedule_lag(generator, arrivals, health):
-    """The gate on the generator's schedule; the thresholds are the script's (see its header)."""
+    """The gate on the generator's schedule; the thresholds are the script's (see its header).
+
+    gate and failed say whether the window's CPU cost is valid: the rate error and the generator's
+    health. latency says whether its latency is: the same, and the deviation and the blocked time.
+    """
     if not arrivals:
         return {"gate": "not_measured", "reason": "no capture of arrivals"}
-    limit = {k: float(os.environ.get(f"BENCH_SCHEDULE_{k.upper()}", d))
-             for k, d in (("rate_error_max_pct", 0.5), ("deviation_max_ms", 5), ("blocked_max_ms_per_s", 1))}
     random = generator.endswith("-random")
+    env = lambda name, default: float(os.environ.get("BENCH_SCHEDULE_" + name, default))
+    limit = {"rate_error_max_pct": env("RANDOM_RATE_ERROR_MAX_PCT", 0.5) if random else env("RATE_ERROR_MAX_PCT", 0.05),
+             "deviation_max_ms": env("DEVIATION_MAX_MS", 8), "blocked_max_ms_per_s": env("BLOCKED_MAX_MS_PER_S", 1)}
+    if random:
+        # Three standard errors of the count of random starts.
+        limit["rate_error_max_pct"] = round(limit["rate_error_max_pct"] + 300 / arrivals["packets"] ** 0.5, 3)
     out = {"rate_error_pct": round(abs(arrivals["rate"] / arrivals["requested_rate"] - 1) * 100, 3),
            # Random starts wander from an even schedule by design, so their deviation is no lag.
            "deviation_ms": None if random else arrivals.get("schedule_deviation_ms"),
-           "blocked_ms_per_s": None, "thresholds": dict(limit)}
-    if random:
-        out["thresholds"]["rate_error_max_pct"] = round(limit["rate_error_max_pct"] + 300 / arrivals["packets"] ** 0.5, 3)
+           "blocked_ms_per_s": None, "thresholds": limit, "thresholds_basis": GATE_BASIS}
     if health and health.get("measured_seconds"):
         out["blocked_ms_per_s"] = round(health["blocked_time_ms"] / health["measured_seconds"], 4)
-    failed = [k for k, v in (("rate_error_pct", "rate_error_max_pct"), ("deviation_ms", "deviation_max_ms"),
-                             ("blocked_ms_per_s", "blocked_max_ms_per_s")) if out[k] is not None and out[k] > out["thresholds"][v]]
-    return {**out, "failed": failed, "gate": "fail" if failed else "pass"}
+    # Hyperfoil's report is the only evidence of its errors; a window without it is not known to be sound.
+    if generator.startswith("hyperfoil") and not health:
+        out["generator_health"] = "missing"
+    elif health and health.get("connection_errors", 0) > health.get("connection_errors_allowed", 0):
+        out["generator_health"] = "connection_errors"
+    else:
+        out["generator_health"] = "ok"
+    over = lambda value, threshold: [value] if out[value] is not None and out[value] > limit[threshold] else []
+    failed = over("rate_error_pct", "rate_error_max_pct") + ([] if out["generator_health"] == "ok" else ["generator_health"])
+    late = failed + over("deviation_ms", "deviation_max_ms") + over("blocked_ms_per_s", "blocked_max_ms_per_s")
+    return {**out, "failed": failed, "gate": "fail" if failed else "pass",
+            "latency": {"valid": not late, "failed": late}}
 
 
 def per_request(total, requests):
@@ -272,7 +297,7 @@ def vhost(directory, samples):
 
 
 def series(directory):
-    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us,connections_used,schedule_lag_gate"]
+    out = ["start_s,user_us,system_us,futex,epoll_wait,epoll_ctl,syscalls,steal_pct,voluntary_switches,migrations,connections_per_selector,generator,dispersion_per_1ms,share_of_gaps_up_to_20us,connections_used,schedule_lag_gate,latency_valid"]
     samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
     if not samples:
         sys.exit("ERROR: no sample")
@@ -284,7 +309,8 @@ def series(directory):
             calls["total"], t["target_cpus"]["steal_pct"], *(t.get("thread_counters", {}).get(n + "_per_request", "")
                                                             for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""),
             t.get("generator", ""), *(t.get("arrivals", {}).get(n, "") for n in ("dispersion_per_1ms", "share_of_gaps_up_to_20us")),
-            t.get("client_connections_used", ""), t.get("schedule_lag", {}).get("gate", ""))))
+            t.get("client_connections_used", ""), t.get("schedule_lag", {}).get("gate", ""),
+            {True: "yes", False: "no"}.get(t.get("schedule_lag", {}).get("latency", {}).get("valid"), ""))))
     open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 

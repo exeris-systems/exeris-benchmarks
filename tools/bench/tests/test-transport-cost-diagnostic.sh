@@ -37,7 +37,7 @@ $C trial "$s" 100 100 100 2>/dev/null && fail "accepted a trial without the Post
 jq '. + {sample: 1}' "$d/trial.json" > "$s/trial.json"
 $C trial "$s" 100 100 100
 $C series "$T/series"
-[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,,,,,,2,not_measured" ]] || fail "series: $(cat "$T/series/series.csv")"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r')" == "0,10.0,30.0,0,0,0,4.0,0.5,,,,,,,2,not_measured," ]] || fail "series: $(cat "$T/series/series.csv")"
 v() { echo "# host-virtio-cpu v1 clk_tck=100 host=h"; for s in "$@"; do echo "sample $s"; done; }
 v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 0 0 ok" "6000000 1 sut 130 4 0 0 ok" \
   "8500000 1 sut 140 4 0 0 ok" "10500000 1 sut 150 4 0 0 ok" "11500000 1 sut 170 4 0 0 ok" > "$T/vhost"
@@ -103,17 +103,31 @@ bash $S --diagnostic-mode transport-cost --samples 2 --futex-above 1 --servers "
 # Schedule-lag gate: the bursts above stray about 1 ms from an even schedule, and no connection carried no request.
 w="$T/series/samples/001"
 cp "$P/a.json" "$w/arrivals.json"
-lag() { $C trial "$w" 100 100 100; jq -c '.schedule_lag | [.gate, .failed]' "$w/diagnostic.json"; }
-[[ "$(lag)" == '["pass",[]]' ]] || fail "schedule lag: $(jq .schedule_lag "$w/diagnostic.json")"
+# The gate says whether CPU cost is valid (rate error, generator health); latency also needs deviation and blocked time.
+lag() { $C trial "$w" 100 100 100; jq -c '.schedule_lag | [.gate, .failed, .latency.valid, .latency.failed]' "$w/diagnostic.json"; }
+[[ "$(lag)" == '["pass",[],true,[]]' ]] || fail "schedule lag: $(jq .schedule_lag "$w/diagnostic.json")"
+jq -e '.schedule_lag | .thresholds == {rate_error_max_pct: 0.05, deviation_max_ms: 8, blocked_max_ms_per_s: 1}
+  and .thresholds_basis.in_force_since == "2027-01-01" and .thresholds_basis.interim == ["deviation_max_ms"]
+  and .thresholds_basis.before.deviation_max_ms == 5 and .generator_health == "ok"' "$w/diagnostic.json" >/dev/null \
+  || fail "thresholds and their basis: $(jq -c .schedule_lag "$w/diagnostic.json")"
 jq -e '.client_connections_used == 2 and .arrivals.connections_seen == 128' "$w/diagnostic.json" >/dev/null || fail "connections used"
-[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["fail",["deviation_ms"]]' ]] || fail "a deviation over the threshold passed"
+[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["pass",[],false,["deviation_ms"]]' ]] || fail "a deviation over the threshold left latency valid, or failed the CPU-cost gate"
+[[ "$(BENCH_SCHEDULE_RATE_ERROR_MAX_PCT=0 lag)" == '["fail",["rate_error_pct"],false,["rate_error_pct"]]' ]] || fail "a rate error over the threshold passed: $(jq -c .schedule_lag "$w/diagnostic.json")"
 jq '. + {generator: "hyperfoil-random"}' "$w/trial.json" > "$T/t" && cp "$T/t" "$w/trial.json"
-[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["pass",[]]' ]] || fail "random starts were held to an even schedule"
+# Hyperfoil's report is the evidence of its errors: without it the window is not known to be sound.
+[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["fail",["generator_health"],false,["generator_health"]]' ]] || fail "a Hyperfoil window without its report passed"
+echo '{"generator":"hyperfoil-random","blocked_time_ms":0,"measured_seconds":10,"connection_errors":3,"connection_errors_allowed":2}' > "$w/generator.json"
+[[ "$(lag)" == '["fail",["generator_health"],false,["generator_health"]]' ]] || fail "more connection errors than allowed passed"
+echo '{"generator":"hyperfoil-random","blocked_time_ms":0,"measured_seconds":10,"connection_errors":2,"connection_errors_allowed":2}' > "$w/generator.json"
+[[ "$(BENCH_SCHEDULE_DEVIATION_MAX_MS=0.5 lag)" == '["pass",[],true,[]]' ]] || fail "random starts were held to an even schedule"
+# The tolerance of even starts does not reach random ones.
+[[ "$(BENCH_SCHEDULE_RATE_ERROR_MAX_PCT=0 lag)" == '["pass",[],true,[]]' ]] || fail "random starts were held to the rate tolerance of even ones"
 jq -e '.schedule_lag.thresholds.rate_error_max_pct == 2' "$w/diagnostic.json" >/dev/null || fail "the rate tolerance of random starts: $(jq -c .schedule_lag "$w/diagnostic.json")"
 echo '{"generator":"hyperfoil-random","blocked_time_ms":50,"measured_seconds":10}' > "$w/generator.json"
-[[ "$(lag)" == '["fail",["blocked_ms_per_s"]]' ]] || fail "5 ms of blocked time a second passed"
+[[ "$(lag)" == '["pass",[],false,["blocked_ms_per_s"]]' ]] || fail "5 ms of blocked time a second left latency valid, or failed the CPU-cost gate"
+jq -e '.schedule_lag.blocked_ms_per_s == 5' "$w/diagnostic.json" >/dev/null || fail "blocked time is not reported for the window"
 $C series "$T/series"
-[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r' | cut -d, -f12,15,16)" == "hyperfoil-random,2,fail" ]] || fail "series: $(cat "$T/series/series.csv")"
+[[ "$(sed -n 2p "$T/series/series.csv" | tr -d '\r' | cut -d, -f12,15,16,17)" == "hyperfoil-random,2,pass,no" ]] || fail "series: $(cat "$T/series/series.csv")"
 rm "$w/arrivals.json" "$w/generator.json"
 # Under Hyperfoil an idle connection may be closed and another opened: the new one counts in full.
 cp "$w/http-end.ss" "$T/keep-w"; sed -i 's/127.0.0.1:2 /127.0.0.1:3 /' "$w/http-end.ss"

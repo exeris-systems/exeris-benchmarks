@@ -100,6 +100,10 @@ bash $S --diagnostic-mode transport-cost --generator other >/dev/null 2>"$T/err"
 bash $S --diagnostic-mode transport-cost --generator wrk2,hyperfoil-random >/dev/null 2>"$T/err" && fail "a list of generators ran without --reconnect"
 bash $S --diagnostic-mode transport-cost --samples 2 --futex-above 1 --servers "exeris-0.13.2 quarkus-tuned" --rounds 2 >/dev/null 2>"$T/err" \
   && fail "--futex-above ran with two servers"
+bash $S --diagnostic-mode transport-cost --topology three-host-lan-1g >/dev/null 2>"$T/err" && fail "--topology ran without separate guests"
+grep -q "needs --db-host and --driver-host" "$T/err" || fail "--topology without separate guests: $(cat "$T/err")"
+bash $S --diagnostic-mode transport-cost --db-host a --driver-host b --topology other >/dev/null 2>"$T/err" && fail "an unknown topology was accepted"
+grep -q -- "--topology is" "$T/err" || fail "an unknown topology: $(cat "$T/err")"
 # Schedule-lag gate: the bursts above stray about 1 ms from an even schedule, and no connection carried no request.
 w="$T/series/samples/001"
 cp "$P/a.json" "$w/arrivals.json"

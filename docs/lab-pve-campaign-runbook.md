@@ -398,6 +398,11 @@ rates are lower bounds: NIC offload can count fewer packets than cross the wire.
 Report this phase only as a comparison of the two topologies for one workload: the two levels side
 by side, with no delta computed by the harness. The two directories are never summarised together.
 
+**Fixed-rate diagnostic across the roles.** `scripts/run-transport-cost-diagnostic.sh` runs in `exb-sut`
+with `--db-host` and `--driver-host`. Add `--topology three-host-lan-1g` when those guests are on other
+hosts; without it the output is labelled `single-host-vm-bridge`. Point `BENCH_HOST_FACTS_FILE` at the
+facts of the same topology.
+
 ## 7. Single guest over loopback (`single-guest-loopback`)
 
 One guest on the second host carries all three roles. The placement and its CPU map are in

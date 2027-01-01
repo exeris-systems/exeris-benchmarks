@@ -17,11 +17,14 @@
 # reversed on every second round.
 #
 # With --db-host and --driver-host (SSH names with key login) PostgreSQL and wrk2 run in guests of
-# their own, topology single-host-vm-bridge. The script then runs in the target's guest, CPU sets are
+# their own, topology single-host-vm-bridge, or three-host-lan-1g when --topology says that the three
+# guests are on three hosts. The script then runs in the target's guest, CPU sets are
 # those of each guest, and during a window the only SSH connection in use is the idle one of wrk2.
 #
 # Options: --rate N (20000)  --rounds N (2)  --warmup S (60)  --window S (30)  --syscall-window S (20)
 #          --sut-cpus (0-3)  --db-cpus (4-11)  --driver-cpus (12-19)  --output DIR
+#          --topology ID  with --db-host: single-host-vm-bridge (default) or three-host-lan-1g; selects the
+#                        contract and the label of the output
 #          --db-host NAME  --driver-host NAME  (then --db-cpus and --driver-cpus default to 0-7)
 #          --samples N   one Exeris process, N samples 30 s apart under one uninterrupted load, in place of
 #                        the rounds: 18 s of CPU time without tracing, then 9 s of system calls (series.csv)
@@ -93,7 +96,7 @@ source tools/bench/lib/thread-counters.sh
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 PROFILE=lab-pve-vm-amd64 TOPOLOGY=single-guest-loopback CONTRACT=fixed_contract_lab_loopback_h1_single_read_v1
-MODE="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 WAKE_STACKS=0 PATH_OPT="" SERVERS_GIVEN=0 ROUNDS_GIVEN=0
+MODE="" TOPOLOGY_OPT="" RATE=20000 ROUNDS=2 WARMUP=60 WINDOW=30 SYSCALL_WINDOW=20 SUT="" DB="" DRIVER="" OUT="" DB_HOST="" DRIVER_HOST="" SAMPLES=0 SERVERS="exeris-0.13.2 quarkus-tuned" PIN="" RECONNECT=0 JFR=0 JFR_OFF="" CPU_PROFILE=0 FUTEX_ABOVE="" TRIES=1 CAPTURE=10 GENERATOR=wrk2 THREADS_OPT="" CONNECTIONS_OPT="" HANDOFFS=0 WAKE_STACKS=0 PATH_OPT="" SERVERS_GIVEN=0 ROUNDS_GIVEN=0
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || die "$1 needs a value"
   case "$1" in
@@ -101,7 +104,7 @@ while [[ $# -gt 0 ]]; do
     --warmup) WARMUP="$2" ;; --window) WINDOW="$2" ;; --syscall-window) SYSCALL_WINDOW="$2" ;;
     --sut-cpus) SUT="$2" ;; --db-cpus) DB="$2" ;; --driver-cpus) DRIVER="$2" ;; --output) OUT="$2" ;;
     --servers) SERVERS="$2" SERVERS_GIVEN=1 ;; --pin-threads) PIN="$2" ;; --reconnect) RECONNECT="$2" ;; --jfr) JFR="$2" ;; --jfr-off) JFR_OFF="$2" ;; --profile) CPU_PROFILE="$2" ;;
-    --capture) CAPTURE="$2" ;; --generator) GENERATOR="$2" ;; --threads) THREADS_OPT="$2" ;; --connections) CONNECTIONS_OPT="$2" ;; --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;;
+    --capture) CAPTURE="$2" ;; --generator) GENERATOR="$2" ;; --threads) THREADS_OPT="$2" ;; --connections) CONNECTIONS_OPT="$2" ;; --futex-above) FUTEX_ABOVE="$2" ;; --tries) TRIES="$2" ;; --samples) SAMPLES="$2" ;; --db-host) DB_HOST="$2" ;; --driver-host) DRIVER_HOST="$2" ;; --topology) TOPOLOGY_OPT="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -112,11 +115,17 @@ OUT="${OUT:-results/diagnostic/transport-cost/$(date -u +%Y%m%d-%H%M%S)-r${RATE}
 [[ ! -e "$OUT" ]] || die "$OUT exists"
 
 [[ -n "$DB_HOST" && -n "$DRIVER_HOST" || -z "$DB_HOST$DRIVER_HOST" ]] || die "give both --db-host and --driver-host, or neither"
+case "$TOPOLOGY_OPT" in
+  "") ;;
+  single-host-vm-bridge | three-host-lan-1g) [[ -n "$DB_HOST" ]] || die "--topology $TOPOLOGY_OPT needs --db-host and --driver-host" ;;
+  *) die "--topology is single-host-vm-bridge or three-host-lan-1g" ;;
+esac
 SSH=(ssh -o BatchMode=yes -o ControlMaster=auto -o "ControlPath=/tmp/exeris-transport-cost-%C" -o ControlPersist=10m)
 on() { local host="$1"; shift; if [[ -n "$host" ]]; then "${SSH[@]}" -n "$host" "$(printf '%q ' "$@")"; else "$@"; fi; }
 DB_ADDRESS=localhost TARGET_ADDRESS=127.0.0.1
 if [[ -n "$DB_HOST" ]]; then
   TOPOLOGY=single-host-vm-bridge CONTRACT=fixed_contract_lab_pve_h1_single_read_v1
+  [[ "$TOPOLOGY_OPT" != three-host-lan-1g ]] || TOPOLOGY=three-host-lan-1g CONTRACT=fixed_contract_lab_lan1g_h1_single_read_v1
   DB_ADDRESS="$(ssh -G "$DB_HOST" | sed -n 's/^hostname //p')"
   DB_ADDRESS="$(getent ahostsv4 "$DB_ADDRESS" | awk '{ print $1; exit }')"
   TARGET_ADDRESS="$(ip -4 route get "$DB_ADDRESS" | sed -n 's/.* src \([0-9.]*\).*/\1/p')"

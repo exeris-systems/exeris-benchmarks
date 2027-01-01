@@ -1,0 +1,34 @@
+{
+  "recorded_at": "2026-12-31T23:36:28Z",
+  "topology": "single-host-vm-bridge",
+  "orchestrator_role": "loadgen",
+  "roles": {
+    "sut": {
+      "address": "exb-sut.redacted",
+      "host_name": "exb-sut",
+      "machine_id": "machine-id-exb-sut",
+      "boot_id": "boot-id-exb-sut",
+      "commit": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+      "tracked_files_modified": 0,
+      "free_disk_mb": 11820
+    },
+    "db": {
+      "address": "exb-db.redacted",
+      "host_name": "exb-db",
+      "machine_id": "machine-id-exb-db",
+      "boot_id": "boot-id-exb-db",
+      "commit": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+      "tracked_files_modified": 0,
+      "free_disk_mb": 19850
+    },
+    "loadgen": {
+      "address": "exb-gen.redacted",
+      "host_name": "exb-loadgen",
+      "machine_id": "machine-id-exb-gen",
+      "boot_id": "boot-id-exb-gen",
+      "commit": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+      "tracked_files_modified": 0,
+      "free_disk_mb": 12147
+    }
+  }
+}

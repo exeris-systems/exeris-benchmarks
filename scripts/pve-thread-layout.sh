@@ -24,15 +24,18 @@
 #
 # Exit: 0 as expected, 1 the layout differs, 2 usage or refused.
 set -euo pipefail
+# PVE_GUEST_NAME_SUFFIX is appended to every guest name (empty by default): give the value the guests
+# of the host were created with.
+SFX="${PVE_GUEST_NAME_SUFFIX:-}"
 
 # vmid | guest name | role | vCPUs | CPUs of the vCPU threads | CPUs of every other thread
 # With "=" before the vCPU list, vCPU k is pinned to the k-th CPU of the list alone; apply then moves
 # the vCPU threads too. The single guest of topology single-guest-loopback (guest CPUs 0-3 target,
 # 4-11 database, 12-19 load driver) is selected with PVE_THREAD_LAYOUT=loopback.
-[[ "${PVE_THREAD_LAYOUT:-}" != loopback ]] || PVE_THREAD_LAYOUT="${PVE_LOOPBACK_VMID:-7811}|exb-loop-sw78235|all|20|=2,3,18,19,8-11,24-27,12-15,28-31|4-6,20-22"
-LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut-sw78235|sut|4|2,3,18,19|4,20
-7802|exb-db-sw78235|db|8|8-11,24-27|5,21
-7803|exb-loadgen-sw78235|loadgen|8|12-15,28-31|6,22}"
+[[ "${PVE_THREAD_LAYOUT:-}" != loopback ]] || PVE_THREAD_LAYOUT="${PVE_LOOPBACK_VMID:-7811}|exb-loop${SFX}|all|20|=2,3,18,19,8-11,24-27,12-15,28-31|4-6,20-22"
+LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut${SFX}|sut|4|2,3,18,19|4,20
+7802|exb-db${SFX}|db|8|8-11,24-27|5,21
+7803|exb-loadgen${SFX}|loadgen|8|12-15,28-31|6,22}"
 RUN_DIR="${PVE_RUN_DIR:-/var/run/qemu-server}"
 # The cpu-time loop keeps itself off every CPU named above.
 SAMPLER_CPUS="${PVE_SAMPLER_CPUS:-0,16}"

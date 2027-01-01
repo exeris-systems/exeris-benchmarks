@@ -276,9 +276,9 @@ guest and moves the database and the load generator to guests on two other hosts
 
 | Role | Guest | VM id | Host CPUs (pinned set) | vCPU | RAM | Disk | SSH alias |
 |---|---|---|---|---|---|---|---|
-| System under test | `exb-sut-sw78235` | 7801 | 2,3,18,19 | 4 | 4 GB | 16 GB | `exb-sut` |
-| Database | `exb-db-sw78235` | 7802 | 8–11,24–27 | 8 | 8 GB | 24 GB | `exb-db` |
-| Load generator | `exb-loadgen-sw78235` | 7803 | 12–15,28–31 | 8 | 4 GB | 16 GB | `exb-gen` |
+| System under test | `exb-sut` | 7801 | 2,3,18,19 | 4 | 4 GB | 16 GB | `exb-sut` |
+| Database | `exb-db` | 7802 | 8–11,24–27 | 8 | 8 GB | 24 GB | `exb-db` |
+| Load generator | `exb-loadgen` | 7803 | 12–15,28–31 | 8 | 4 GB | 16 GB | `exb-gen` |
 
 Helper CPUs, for the vhost, I/O and main-loop threads of each guest: 7801 on 4,20; 7802 on
 5,21; 7803 on 6,22. The layout holds for running threads only and is lost when a guest is
@@ -300,7 +300,7 @@ with the others as if they were one series.
 | Field | Value |
 |---|---|
 | Host | `pve2`, AMD Ryzen 9 5950X; kernel, frequency driver, governor, EPP and boost are recorded per trial |
-| Guest | `exb-loop-sw78235`, VM id 7811, 20 vCPU, CPU type `host`, 16 GB RAM, ballooning off, 32 GB disk |
+| Guest | `exb-loop`, VM id 7811, 20 vCPU, CPU type `host`, 16 GB RAM, ballooning off, 32 GB disk |
 | Created by | `scripts/pve-create-loopback-guest.sh` |
 | CPU pinning | Each vCPU thread on one host CPU (map below), set by `PVE_THREAD_LAYOUT=loopback scripts/pve-thread-layout.sh apply`; lost when the guest is stopped |
 | Helper threads | vhost, I/O and main-loop threads on host CPUs 4–6,20–22 |

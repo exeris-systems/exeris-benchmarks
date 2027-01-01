@@ -8,9 +8,12 @@
 # the disk is full, when the host has another CPU layout than the pinning assumes, or when the CPUs the
 # guest will be pinned to are already in use. It pins nothing: run pve-thread-layout.sh apply after every start of the guest.
 set -euo pipefail
+# PVE_GUEST_NAME_SUFFIX is appended to every guest name (empty by default): give the value the guests
+# of the host were created with.
+SFX="${PVE_GUEST_NAME_SUFFIX:-}"
 
 KEY="${1:?usage: pve-create-loopback-guest.sh '<ssh public key>'}"
-VMID="${VMID:-7811}"; NAME=exb-loop-sw78235; TAG=sw78235
+VMID="${VMID:-7811}"; NAME=exb-loop${SFX}; TAG="${PVE_GUEST_TAG:-exb}"
 STORAGE="${STORAGE:-local-lvm}"; BRIDGE="${BRIDGE:-vmbr0}"
 DISK_GB="${DISK_GB:-32}"; MIN_FREE_GB="${MIN_FREE_GB:-20}"; MEMORY_MB=16384; VCPUS=20
 IMAGE_BASE=https://cloud-images.ubuntu.com/noble/current

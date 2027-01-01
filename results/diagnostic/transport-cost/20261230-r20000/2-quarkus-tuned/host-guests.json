@@ -1,0 +1,31 @@
+{
+  "schema_version": "1",
+  "hypervisor_host": {
+    "host": "pve2",
+    "kernel": "6.17.4-2-pve",
+    "driver": "amd-pstate-epp",
+    "governor": "performance",
+    "epp": "performance",
+    "boost": "1",
+    "max_khz": "5086181"
+  },
+  "samples": 7,
+  "covered_seconds": 60.0,
+  "measured_guest": {
+    "id": "7811",
+    "running_for_whole_window": true,
+    "mean_cores": 4.523
+  },
+  "other_running_guests": [
+    {
+      "id": "101",
+      "running_for_whole_window": true,
+      "mean_cores": 0.011
+    },
+    {
+      "id": "90000",
+      "running_for_whole_window": true,
+      "mean_cores": 0.008
+    }
+  ]
+}

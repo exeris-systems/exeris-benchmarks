@@ -35,6 +35,10 @@
 # more than one benchmark commit. A step that cannot be read whole is unusable, not half pooled.
 # Request errors are printed per arm and contract from every trial that has a result.json, by kind and
 # whatever the step's status: a step that request errors keep out of the deltas still counts here.
+# Each repeat's own values follow the pooled figures of a leg, one line per trial. Futex calls per request
+# come from a trial's syscalls-per-request.json, voluntary context switches from its
+# thread-counters.json; without the file the column reads "-". "1/3" and "3/3" are the first and the last
+# third of the window, both divided by the window's mean rate because wrk reports no other.
 # A trial with an erratum.json makes its step unusable.
 # Usable leg steps that are not comparison_eligible are listed as excluded with their reasons.
 # Usable debug-contract and single-arm steps are also printed as levels per arm. Unusable steps are
@@ -330,6 +334,25 @@ def cpu_split(trial, requests):
         return None, None
     return tuple(ticks / clk_tck / requests * 1e6 for ticks in (user, system))
 
+def cpu_thirds(trial, rps):
+    """{first|last: (user, system)} in us per request over that third of the window, or {}.
+
+    wrk reports one rate for the whole window, so each third is divided by the mean rate.
+    """
+    try:
+        with open(os.path.join(trial, "resource-samples.csv"), encoding="utf-8") as handle:
+            rows = [tuple(int(x) for x in line.split(",")[:3]) for line in handle if line[:1].isdigit()]
+        third = (rows[-1][0] - rows[0][0]) / 3
+        first = max(i for i, r in enumerate(rows) if r[0] <= rows[0][0] + third)
+        last = min(i for i, r in enumerate(rows) if r[0] >= rows[-1][0] - third)
+        out = {}
+        for name, a, b in (("first", rows[0], rows[first]), ("last", rows[last], rows[-1])):
+            requests = rps * (b[0] - a[0]) / 1000
+            out[name] = tuple((b[i] - a[i]) / 100 / requests * 1e6 for i in (1, 2))
+        return out
+    except (OSError, ValueError, IndexError, TypeError, ZeroDivisionError):
+        return {}
+
 # --- one exploratory trial, read from its own files -----------------------------------------------
 def read_trial(trial, result, fallback_target, order):
     metrics = result.get("metrics", {})
@@ -337,6 +360,8 @@ def read_trial(trial, result, fallback_target, order):
     gates = load_optional(os.path.join(trial, "role-gates.json")) or {}
     cost = load_optional(os.path.join(trial, "orchestrator-cost.json")) or {}
     virtio = load_optional(os.path.join(trial, "host-virtio-cpu.json")) or {}
+    threads = load_optional(os.path.join(trial, "thread-counters.json")) or {}
+    calls = load_optional(os.path.join(trial, "syscalls-per-request.json")) or {}
     loadgen = ((gates.get("host_cpu") or {}).get("roles") or {}).get("loadgen") or {}
     cpu, requests = resources.get("cpu_time_seconds"), metrics.get("total_requests")
     rss = resources.get("rss_kb_avg")
@@ -348,7 +373,10 @@ def read_trial(trial, result, fallback_target, order):
              "p99_us": metrics.get("latency_p99_us"), "err_pct": metrics.get("error_rate_pct"),
              "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
              "rss_mb": rss_mb}
-    sample = {"order": order, "rps": entry["rps"], "p50_us": entry["p50_us"],
+    sample = {"order": order, "futex_per_req": (calls.get("by_name") or {}).get("futex"),
+              **{f"{part}_{kind}": pair[i] for part, pair in cpu_thirds(trial, metrics.get("throughput_rps")).items()
+                 for i, kind in enumerate(("user", "system"))},
+              "switches_per_req": threads.get("voluntary_per_request"), "rps": entry["rps"], "p50_us": entry["p50_us"],
               "cpu_us_per_req": cpu_us_per_req, "user_us_per_req": user_us, "system_us_per_req": system_us,
               "rss_mb": rss_mb, "error_rate_pct": entry["err_pct"],
               "steal_pct": (gates.get("gates", {}).get("guest_steal") or {}).get("max_steal_pct"),
@@ -493,7 +521,8 @@ def print_exploratory():
             unusable.append((rel, "; ".join(broken)))
             continue
         store = cost_of if eligible else groups
-        for target_id, sample in samples:
+        for position, (target_id, sample) in enumerate(samples, 1):
+            sample.update(run=rel.split(os.sep)[2], position=position)
             store.setdefault((contract, leg_dir), {}).setdefault(target_id, []).append(sample)
         if eligible:
             rows.setdefault((contract, leg_dir), []).append(entry)
@@ -521,6 +550,19 @@ def print_exploratory():
             print(f"    {label} max loadgen CPU %, busiest CPU % : {highest(samples, 'loadgen_busy_pct', 1)}, "
                   f"{highest(samples, 'loadgen_max_cpu_pct', 1)}")
             print(f"    {label} host vhost CPU/req us, SUT guest : {level(samples, 'vhost_us_per_req', 1)}")
+        repeat_lines(cost_of.get((contract, leg_dir), {}))
+
+    def repeat_lines(by_target):
+        columns = (("rps", "rps", 0), ("p50 us", "p50_us", 0), ("CPU/req", "cpu_us_per_req", 1),
+                   ("user", "user_us_per_req", 1), ("system", "system_us_per_req", 1),
+                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1), ("user 1/3", "first_user", 1), ("user 3/3", "last_user", 1),
+                   ("sys 1/3", "first_system", 1), ("sys 3/3", "last_system", 1))
+        print("    each repeat (us per request; # = position in the step):")
+        print(f"      {'run':<7}{'order':<7}{'#':<3}{'arm':<5}" + "".join(f"{name:>11}" for name, _, _ in columns))
+        lines = [(arm_of_target.get(t, {}).get("arm", "?"), s) for t, group in by_target.items() for s in group]
+        for arm, s in sorted(lines, key=lambda x: (x[0], x[1]["run"], x[1]["order"] or "")):
+            print(f"      {s['run']:<7}{s['order'] or '-':<7}{s['position']:<3}{arm:<5}" + "".join(
+                f"{'-' if s.get(key) is None else format(s[key], f',.{digits}f'):>11}" for _, key, digits in columns))
 
     def withhold(contract, leg_dir, ta, tb, samples):
         commits = sorted(commits_of.get((contract, leg_dir), ()))
@@ -561,6 +603,7 @@ def print_exploratory():
             print(f"    max harness share of SUT CPU % : {highest(samples, 'harness_share_pct', 3)}")
             print(f"    max loadgen CPU %, busiest CPU % : {highest(samples, 'loadgen_busy_pct', 1)}, "
                   f"{highest(samples, 'loadgen_max_cpu_pct', 1)}")
+        repeat_lines(groups[(contract, leg_dir)])
 
     print_errors_per_arm()
 

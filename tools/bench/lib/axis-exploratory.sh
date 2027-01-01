@@ -955,6 +955,8 @@ MARKER_PY
     fi
   fi
 
+  echo "syscall_count_window_seconds=${BENCH_SYSCALL_WINDOW_SECONDS:-0} position=after_measurement" >> "${OUTPUT_DIR}/entry-conditions.txt"
+
   # --- trials ---------------------------------------------------------------------
   local nn slug rel track
   for key in "${CONTRACT_KEYS[@]}"; do

@@ -105,7 +105,10 @@ Guests: Ubuntu 24.04 cloud image, user `ubuntu`, key login.
 
 **Thread layout on the hypervisor host.** Proxmox `affinity` keeps a guest's vhost and I/O threads on
 the same CPUs as its vCPUs, and under network load the guest sees that as steal. After every start of
-a guest, on your own machine, in the checkout, with root SSH to `pve3`:
+a guest, on your own machine, in the checkout, with root SSH to `pve3`: The host scripts name
+the guests `exb-sut`, `exb-db` and so on; where the guests of a host carry a suffix after that name, put
+`PVE_GUEST_NAME_SUFFIX=<suffix>` before `bash` in every command below and in the guest-creation
+commands of this runbook.
 
 ```bash
 L=scripts/pve-thread-layout.sh
@@ -333,9 +336,22 @@ run on guests on two other hosts, joined by 1 Gbit/s on the bridge the guests us
 different hypervisor kernels. Creating those guests is an arrangement with the laboratory, outside
 these scripts.
 
-1. Provision the two new guests as in section 1, at the same commit and checkout path. The thread
-   layout script knows the three guests on `pve3` only: the campaign checks `exb-sut` alone on this
-   topology, and the helper threads of the two new guests need the same treatment on their hosts.
+1. Create the two new guests, each on its host, and pin them after every start. The database guest
+   assumes a host with the CPU layout of `pve3`; the load-driver guest a 48-thread host whose
+   siblings are CPU n and n+24. Each script refuses another layout.
+
+   ```bash
+   ssh root@<second host> "GUEST_SET=lan-db bash -s -- '$(cat ~/.ssh/id_ed25519.pub)'" < scripts/pve-create-loopback-guest.sh
+   ssh root@<third host> "GUEST_SET=lan-loadgen bash -s -- '$(cat ~/.ssh/id_ed25519.pub)'" < scripts/pve-create-loopback-guest.sh
+   ssh root@<second host> 'PVE_THREAD_LAYOUT=lan-db bash -s -- apply' < scripts/pve-thread-layout.sh
+   ssh root@<third host> 'PVE_THREAD_LAYOUT=lan-loadgen bash -s -- apply' < scripts/pve-thread-layout.sh
+   ```
+
+   These two guests are pinned one vCPU to one host CPU; `exb-db` and `exb-gen` on `pve3` are confined
+   to a set. Say so in the host-facts file. Provision them as in section 1, at the same commit and
+   checkout path. The campaign checks the thread layout of `exb-sut` alone on this topology. Run
+   `scripts/guest-cpu-parity.sh` in each new guest and keep the output with the campaign: the hosts
+   have different processors.
 2. Write a second roles file, `$HOME/role-hosts-lan.env`, naming them, with the same `exb-sut`.
 3. Copy `runtime/env/lab-pve-vm-amd64.three-host-lan-1g.host-facts.example.json` to
    `$HOME/host-facts-lan.json` and fill in all three hosts, each with its own kernel.
@@ -408,7 +424,103 @@ One guest on the second host carries all three roles. The placement and its CPU 
      "timeout 12h bash /run/exb-layout.sh guests > /run/exb-guests.txt"' < scripts/pve-thread-layout.sh
    ```
 
-5. **Diagnostic**: `scripts/run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost`.
+5. **Diagnostic**: `scripts/run-transport-cost-diagnostic.sh --diagnostic-mode transport-cost`. The
+   script header lists the options. Beyond the rounds of two servers it has: one process sampled under
+   one uninterrupted load (`--samples`), the same with a new `wrk2` process and so new connections for
+   every window (`--reconnect 1`), JIT compilations and deoptimisations of that process (`--jfr 1`), and
+   a CPU profile of user code after the window (`--profile S`, compared between two servers with
+   `tools/bench/lib/cpu-profile.py`). Every output is `non_eligible`.
+
+   With `--jfr 1` give `--jfr-off <file>` naming the server's own JFR event types: a server commits
+   them to any running recording, which fills the recording and adds CPU per request. The run fails
+   when an event it did not ask for was recorded more than once a second.
+
+   `--profile` needs async-profiler unpacked in the guest (`ASYNC_PROFILER=<its directory>`) and
+   `kernel.perf_event_paranoid` at 2 or lower for the run; set it back afterwards.
+
+   **Arrival pattern.** At one rate the cost of a request depends on how the generator spaces its
+   requests, so every window records it: 10 s of arrival times of request packets (`--capture S`, needs
+   `tcpdump`; headers only, kept as histograms), the index of dispersion per 1 ms (1 for random
+   arrivals, 0 for an even stream), the share of gaps of 20 us or less, and the number of connections
+   that carried a request. `--generator` chooses the pattern, and with `--reconnect 1` a list of them
+   that the windows go through in turn against one server process:
+
+   | `--generator` | Arrivals | Connections used |
+   |---|---|---|
+   | `wrk2` | batches of each `wrk2` thread (`--threads`, `--connections`) | all |
+   | `hyperfoil` | evenly spaced (Hyperfoil's `wrk2` command) | the fewest that carry the load |
+   | `hyperfoil-random` | random, exponential gaps (`runtime/drivers/hyperfoil/fixed-rate-random.yaml`) | the fewest that carry the load |
+
+   Hyperfoil takes the most recently used free connection of its pool and has no setting for another
+   order, so it does not spread requests over all connections. It runs through `jbang` on JDK 25
+   (`curl -Ls https://sh.jbang.dev | bash -s - app setup`; 0.30.0 or newer), on the load-driver CPUs.
+   Its request differs from `wrk2`'s in the Host header: lower case, and from the `wrk2` command without
+   the port. Every window records the generator's CPU time and epoll calls, and for Hyperfoil its
+   version, JVM flags, collector, safepoint pauses and the time sessions waited for a connection.
+   `BENCH_HYPERFOIL_JVM_OPTS` adds JVM options to Hyperfoil.
+
+   A server that closes idle connections (Exeris after 30 s) closes most of Hyperfoil's, the pool opens
+   new ones, and the busy ones go idle in turn. The counters of a closed connection are gone, so in such
+   a window requests are counted from Hyperfoil's own count over its test phase, as a rate
+   (`requests_from`, `client_connections_replaced`). Under `wrk2` a connection that changes inside a
+   window stays an error. The server can also close a connection at the moment Hyperfoil takes it from
+   its pool, which Hyperfoil reports as a connection error; `BENCH_HYPERFOIL_CONNECTION_ERRORS_MAX`
+   (0 by default) allows a stated number of those a run, and each window records how many it saw.
+
+   **Hyperfoil version and collector.** Run Hyperfoil 0.30.0 with ZGC:
+   `BENCH_HYPERFOIL_JVM_OPTS=-XX:+UseZGC`. Its default collector (G1) pauses it for about 30 ms several
+   times a minute, and the pauses show as schedule deviation. `generator.json` of every window records
+   the version, the commit, the JVM flags and the collector in use; check them before comparing
+   windows of two runs.
+
+   **Idle timeout.** Set the HTTP idle timeout to one value for every server of a run and record it:
+   `EXERIS_JAVA_OPTS=-Dexeris.http.idleTimeoutMillis=1800000` and
+   `QUARKUS_JAVA_OPTS=-Dquarkus.http.idle-timeout=30M`. The defaults differ (Exeris 30 s, Quarkus
+   30 min), and under Hyperfoil the shorter one replaces connections inside a window. Both variables
+   are added to the server's command line, which `trial.json` keeps (`command_line`).
+
+   **Another endpoint.** `--path /health` sends the load to that path instead of the contract's
+   (`ENDPOINT` in the output names it). An endpoint without database access gives the generator's own
+   noise floor, which is what the gate's thresholds rest on.
+
+   **Schedule-lag gate.** Every window reports three figures in `schedule_lag` of `diagnostic.json`:
+   the rate error, the deviation from an even schedule, and the time Hyperfoil's sessions waited for a
+   connection (blocked time). They decide two things.
+
+   | Validity | Field | Requires |
+   |---|---|---|
+   | CPU cost | `gate`, `failed`; column `schedule_lag_gate` of `series.csv` | rate error at most 0.05 % for even starts, 0.5 % widened by three standard errors of the count for random starts; a sound generator report (`generator_health`) |
+   | Latency | `latency.valid`, `latency.failed`; column `latency_valid` | the above, and deviation of `wrk2` or `hyperfoil` at most 8 ms, and blocked time at most 1 ms per second |
+
+   A window that fails the gate is kept and marked, and the run ends with status 1. A window whose
+   latency is not valid is marked only. `BENCH_SCHEDULE_RATE_ERROR_MAX_PCT`,
+   `BENCH_SCHEDULE_RANDOM_RATE_ERROR_MAX_PCT`, `BENCH_SCHEDULE_DEVIATION_MAX_MS` and
+   `BENCH_SCHEDULE_BLOCKED_MAX_MS_PER_S` hold the thresholds. `wrk2` reports no blocked time, so its
+   latency validity rests on the capture.
+
+   These thresholds are in force since 2027-01-01 (`thresholds_basis` in every window). Their basis is
+   the calibration of that day against `/health`, 32 windows at 20,000 and 12,000 requests a second on
+   both runtimes: blocked time was 0 in every window, the rate error of even starts at most 0.001 %,
+   and the deviation up to 5.5 ms. The deviation threshold is interim: the figure is the span between
+   the earliest and the latest packet of a capture and so rests on single packets. Windows recorded
+   before that date carry the earlier rule in their `schedule_lag`: one gate that required a rate error
+   of at most 0.5 %, a deviation of at most 5 ms and blocked time of at most 1 ms per second.
+
+   **Series for several servers.** `--samples` with both `--servers` and `--rounds` gives every server
+   of the list a series of its own in each round, the order reversed in every second round.
+
+   **Hand-offs.** `--handoffs S` adds, per window, futex calls per thread (all, waits, wakes) over S
+   seconds and every wake-up in the guest over 2 s, kept as wake-ups per request between named threads
+   (`handoffs.json`). Voluntary context switches per thread are in `thread_counters` of every window.
+
+   **Wake-up stacks.** `--wake-stacks S` adds, per window and after the hand-offs, S seconds of the
+   stacks from which the server's threads wake other threads (`wake-stacks.json`): wake-ups per request
+   for every pair of thread groups with their most frequent stacks, and under `woken_threads` how many
+   wake-ups of a thread end in the next park with no system call in between, by the frame that asked
+   for the wake-up. A task that makes no system call counts as no work there, so that figure is an
+   upper bound. The server must run with `-XX:+PreserveFramePointer` (add it through
+   `EXERIS_JAVA_OPTS` or `QUARKUS_JAVA_OPTS`), single guest only. The recording loads the driver CPUs
+   and the flag changes the server's code, so such a run is not a cost measurement.
 6. **Arm H**, light and heavy (`fixed_contract_lab_loopback_h1_v1`):
 
    ```bash
@@ -422,6 +534,15 @@ One guest on the second host carries all three roles. The placement and its CPU 
 
 ## 8. Reading and reporting
 
+Every trial records each target thread's voluntary and involuntary context switches, read from `/proc`
+at both ends of the measurement window (`thread-counters.json`). No tracing is involved.
+
+`BENCH_SYSCALL_WINDOW_SECONDS=N` on the campaign adds, after a measurement and everything collected
+for it, a load of its own of N seconds under which `perf` counts the target's system calls. Tracing
+slows a saturated server, so the requests of that window are counted from the bytes the server
+received inside it, not from the driver's rate. The measurement window is the same with and without
+it; `entry-conditions.txt` records the setting. Change it between legs only.
+
 On `exb-gen` (the script needs `python3`):
 
 ```bash
@@ -430,7 +551,7 @@ scripts/summarize-kernel-version-axis.sh $AXIS/<name>
 
 The header reads "within-profile leg deltas, exploratory campaign, not a published claim". Per leg it
 prints throughput per run order and pooled, the order effect, CPU per request and RSS with their
-differences, and each arm's highest steal, harness share of the SUT CPU and load-generator CPU, from `comparison_eligible` steps only.
+differences, user and system CPU per request over the first and the last third of each window, and each arm's highest steal, harness share of the SUT CPU and load-generator CPU, from `comparison_eligible` steps only.
 A leg whose eligible steps cover one order only, or more than one benchmark commit, gets no
 difference: keep all three checkouts on one commit for every step of a leg. Excluded steps are listed with
 their rejection codes; debug-contract and single-arm steps are printed as levels per arm; unusable

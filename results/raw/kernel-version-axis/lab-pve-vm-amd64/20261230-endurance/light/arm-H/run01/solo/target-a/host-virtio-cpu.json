@@ -1,0 +1,19 @@
+{
+  "schema_version": "1",
+  "status": "not_measured",
+  "problems": [
+    "sut: the vhost threads changed inside the window",
+    "db: the vhost threads changed inside the window",
+    "loadgen: the vhost threads changed inside the window"
+  ],
+  "scope": "CPU time of each guest's vhost threads on the hypervisor host over the trial's measurement window, interpolated between 1 s samples on the host clock. The guest does not see this work: guest cpu_time_seconds and CPU per request exclude it.",
+  "window": {
+    "start_epoch_ms": 1798629594549,
+    "end_epoch_ms": 1798630494604
+  },
+  "guest_side": {
+    "target_cpu_time_seconds": 3541.07,
+    "target_cpu_us_per_request": 91.065
+  },
+  "host_side": {}
+}

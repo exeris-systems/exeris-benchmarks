@@ -1,0 +1,48 @@
+{
+  "schema_version": "1",
+  "redacted_at": "2027-01-01T11:05:03Z",
+  "files_checked": 69,
+  "files_changed": 22,
+  "classes": [
+    {
+      "class": "network-address",
+      "replacements": [
+        "exb-db.redacted",
+        "exb-gen.redacted",
+        "exb-sut.redacted"
+      ],
+      "files": 10,
+      "occurrences": 82
+    },
+    {
+      "class": "machine-id",
+      "replacements": [
+        "machine-id-exb-db",
+        "machine-id-exb-gen",
+        "machine-id-exb-sut"
+      ],
+      "files": 1,
+      "occurrences": 3
+    },
+    {
+      "class": "boot-id",
+      "replacements": [
+        "boot-id-exb-db",
+        "boot-id-exb-gen",
+        "boot-id-exb-sut"
+      ],
+      "files": 1,
+      "occurrences": 3
+    },
+    {
+      "class": "host-name",
+      "replacements": [
+        ""
+      ],
+      "files": 19,
+      "occurrences": 69
+    }
+  ],
+  "checksums_after_redaction": "post-redaction.sha256",
+  "note": "Only the listed identifiers were replaced; no other byte differs from the tool output. Checksum files made before redaction describe the files before it."
+}

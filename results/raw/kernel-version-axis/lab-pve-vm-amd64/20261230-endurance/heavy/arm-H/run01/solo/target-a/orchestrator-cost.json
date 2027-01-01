@@ -1,0 +1,29 @@
+{
+  "status": "measured",
+  "host_role": "sut",
+  "host_name": "exb-sut",
+  "scope": "CPU time of the runner on the SUT host between the two snapshots that bracket the measurement window: the runner shell, its live descendants (resource sampler, OS sidecars, the ssh client that carries the driver output), descendants already reaped, and the SSH control masters. The benchmark target and its children are excluded.",
+  "not_included": [
+    "kernel network and softirq time not charged to a runner process",
+    "the sshd session that carries the runner own terminal output",
+    "a runner descendant that was orphaned while still running, which includes the pidstat and mpstat sidecars of BENCH_OS_SIDECARS=1"
+  ],
+  "excluded_target_pid": 102981,
+  "window": {
+    "start_epoch_ms": 1798630582079,
+    "end_epoch_ms": 1798630702147,
+    "wall_seconds": 120.0674
+  },
+  "clk_tck": 100,
+  "host_logical_cpus": 4,
+  "cpu_ticks": {
+    "runner_shell": 0,
+    "reaped_descendants": 284,
+    "live_descendants": 31,
+    "ssh_control_masters": 0,
+    "total": 315
+  },
+  "cpu_seconds": 3.15,
+  "mean_cores": 0.026235264526424322,
+  "share_of_host_cpu_pct": 0.655881613160608
+}

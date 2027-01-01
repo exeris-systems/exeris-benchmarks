@@ -1,0 +1,153 @@
+{
+  "status": "measured",
+  "window_us": [
+    1798702568996362,
+    1798703469351892
+  ],
+  "requests": 38099702,
+  "note": "read from /proc before and after the window; threads that ended inside it are not counted",
+  "voluntary_per_request": 0.5805,
+  "nonvoluntary_per_request": 0.5293,
+  "migrations_per_request": 0.0018,
+  "cpus_allowed": [
+    "0-3"
+  ],
+  "threads": [
+    {
+      "tid": 756543,
+      "name": "GC Thread#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756546,
+      "name": "G1 Refine#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0007,
+      "nonvoluntary_per_request": 0.0001,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756547,
+      "name": "G1 Service",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756551,
+      "name": "VM Thread",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0009,
+      "nonvoluntary_per_request": 0.0004,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 756566,
+      "name": "GC Thread#1",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756567,
+      "name": "GC Thread#2",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756568,
+      "name": "GC Thread#3",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756571,
+      "name": "exeris-communit",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0001,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756573,
+      "name": "exeris/jfr-comm",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0005,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756574,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1912,
+      "nonvoluntary_per_request": 0.0016,
+      "migrations_per_request": 0.0005
+    },
+    {
+      "tid": 756575,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1916,
+      "nonvoluntary_per_request": 0.0016,
+      "migrations_per_request": 0.0005
+    },
+    {
+      "tid": 756576,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1857,
+      "nonvoluntary_per_request": 0.0016,
+      "migrations_per_request": 0.0005
+    },
+    {
+      "tid": 756579,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.1301,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756660,
+      "name": "MasterPoller",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0051,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756661,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.1304,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756662,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.131,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 756663,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.1322,
+      "migrations_per_request": 0.0
+    }
+  ]
+}

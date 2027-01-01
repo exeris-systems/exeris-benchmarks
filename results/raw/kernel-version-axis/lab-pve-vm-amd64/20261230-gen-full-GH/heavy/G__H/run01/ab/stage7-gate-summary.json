@@ -1,0 +1,133 @@
+{
+  "scenario_id": "entity-read-by-id",
+  "contract_id": "fixed_contract_lab_pve_h1_v1",
+  "target_a_id": "exeris-k0120-j25",
+  "target_b_id": "exeris-k0132-j25",
+  "track_id": {
+    "target_a": "track-lab-heavy-G__H-ab-01",
+    "target_b": "track-lab-heavy-G__H-ab-01"
+  },
+  "pass_count": 13,
+  "fail_count": 0,
+  "all_passed": true,
+  "rejection_codes": [],
+  "gates": [
+    {
+      "scope": "pair",
+      "gate_id": "L1",
+      "gate_name": "trial_completion",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L2",
+      "gate_name": "trial_claim_scope",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L3",
+      "gate_name": "request_errors",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L4",
+      "gate_name": "role_commits_equal",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L5",
+      "gate_name": "guest_steal",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L6",
+      "gate_name": "clocks_close",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L7",
+      "gate_name": "other_role_gates",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L8",
+      "gate_name": "role_checkout_clean",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L9",
+      "gate_name": "arm_identity",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L10",
+      "gate_name": "arm_equivalence",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L11",
+      "gate_name": "metadata_completeness",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "passed on both trials"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L12",
+      "gate_name": "contract_eligible",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "not a debug contract"
+    },
+    {
+      "scope": "pair",
+      "gate_id": "L13",
+      "gate_name": "campaign_not_stopped",
+      "caveat": "",
+      "pass_fail": "PASS",
+      "rejection_code": "none",
+      "reason": "no stop rule fired during the step"
+    }
+  ]
+}

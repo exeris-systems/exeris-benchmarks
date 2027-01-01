@@ -1,0 +1,139 @@
+{
+  "timestamp": "2026-12-31T11:41:07Z",
+  "network_traffic": {
+    "basis": "(bytes + 24 * packets) * 8 / seconds per interface and direction, from /sys/class/net counters read with the /proc/stat reads that bracket the measurement window; 24 bytes are preamble, frame check sequence and inter-frame gap. NIC offload can count fewer packets than cross the wire, so each rate is a lower bound.",
+    "link_rate_mbit": 1000,
+    "max_rate_mbit_per_s": 180.8510850048009,
+    "max_share_pct": 18.08510850048009,
+    "roles": {
+      "sut": {
+        "interface": "eth0",
+        "window_seconds": 900.177771008,
+        "rx_mbit_per_s": 153.42275825957117,
+        "tx_mbit_per_s": 180.8510850048009
+      },
+      "db": {
+        "interface": "eth0",
+        "window_seconds": 900.179382016,
+        "rx_mbit_per_s": 103.25143414843063,
+        "tx_mbit_per_s": 99.266068680533
+      },
+      "loadgen": {
+        "interface": "eth0",
+        "window_seconds": 900.179610624,
+        "rx_mbit_per_s": 77.6236695336421,
+        "tx_mbit_per_s": 54.14570102316924
+      }
+    }
+  },
+  "host_cpu": {
+    "basis": "share of CPU ticks that are neither idle nor iowait, between the /proc/stat reads that bracket the measurement window; max_cpu_busy_pct is the busiest logical CPU",
+    "roles": {
+      "sut": {
+        "busy_pct": 99.67661007342952,
+        "max_cpu_busy_pct": 99.69437652811736,
+        "logical_cpus": 4
+      },
+      "db": {
+        "busy_pct": 50.90631389366089,
+        "max_cpu_busy_pct": 55.87261089476747,
+        "logical_cpus": 8
+      },
+      "loadgen": {
+        "busy_pct": 13.863459497700743,
+        "max_cpu_busy_pct": 20.65100237120069,
+        "logical_cpus": 8
+      }
+    }
+  },
+  "gates": {
+    "role_commits_equal": {
+      "status": "pass",
+      "rule": "one commit on every role checkout; a difference refuses the run before anything starts",
+      "roles": {
+        "sut": {
+          "host_name": "exb-sut",
+          "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+          "tracked_files_modified": 0
+        },
+        "db": {
+          "host_name": "exb-db",
+          "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+          "tracked_files_modified": 0
+        },
+        "loadgen": {
+          "host_name": "exb-loadgen",
+          "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+          "tracked_files_modified": 0
+        }
+      }
+    },
+    "guest_steal": {
+      "status": "pass",
+      "rule": "steal share of all CPU ticks on each role host, between the /proc/stat reads that bracket the measurement window, at or under the threshold",
+      "threshold_pct": 0.5,
+      "max_steal_pct": 0.11863187168865663,
+      "roles": {
+        "sut": {
+          "host_name": "exb-sut",
+          "steal_ticks": 427,
+          "total_ticks": 359937,
+          "steal_pct": 0.11863187168865663
+        },
+        "db": {
+          "host_name": "exb-db",
+          "steal_ticks": 263,
+          "total_ticks": 697937,
+          "steal_pct": 0.03768248423568316
+        },
+        "loadgen": {
+          "host_name": "exb-loadgen",
+          "steal_ticks": 147,
+          "total_ticks": 706750,
+          "steal_pct": 0.020799434029006015
+        }
+      }
+    },
+    "clocks_close": {
+      "status": "pass",
+      "rule": "worst-case clock difference between any two role hosts (offset difference plus both measurement uncertainties) at or under the threshold; used to read logs together, never to compute a latency",
+      "threshold_ms": 50,
+      "max_skew_bound_ms": 9.373999999999999,
+      "roles": {
+        "sut": {
+          "host_name": "exb-sut",
+          "offset_vs_loadgen_ms": 3.089,
+          "uncertainty_ms": 4.071
+        },
+        "db": {
+          "host_name": "exb-db",
+          "offset_vs_loadgen_ms": 1.714,
+          "uncertainty_ms": 3.928
+        },
+        "loadgen": {
+          "host_name": "exb-loadgen",
+          "offset_vs_loadgen_ms": 0,
+          "uncertainty_ms": 0
+        }
+      },
+      "pairs": [
+        {
+          "pair": "sut-db",
+          "skew_ms": 1.375,
+          "skew_bound_ms": 9.373999999999999
+        },
+        {
+          "pair": "sut-loadgen",
+          "skew_ms": 3.089,
+          "skew_bound_ms": 7.16
+        },
+        {
+          "pair": "db-loadgen",
+          "skew_ms": 1.714,
+          "skew_bound_ms": 5.6419999999999995
+        }
+      ]
+    }
+  },
+  "overall": "pass"
+}

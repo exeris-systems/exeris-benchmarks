@@ -1,0 +1,85 @@
+{
+  "topology": "single-host-vm-bridge",
+  "orchestrator_role": "loadgen",
+  "roles": {
+    "sut": {
+      "placement": "remote",
+      "host_parameter": "ubuntu@exb-sut.redacted",
+      "address": "exb-sut.redacted",
+      "host_name": "exb-sut",
+      "commit_sha": "456361ca224a788de728d40d465e812a2046be83",
+      "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-CG/heavy/C__G/run02/ba/target-a/roles/sut/env.json",
+      "checkout": "/home/ubuntu/exeris-benchmarks"
+    },
+    "db": {
+      "placement": "remote",
+      "host_parameter": "ubuntu@exb-db.redacted",
+      "address": "exb-db.redacted",
+      "host_name": "exb-db",
+      "commit_sha": "456361ca224a788de728d40d465e812a2046be83",
+      "checkout": "/home/ubuntu/exeris-benchmarks",
+      "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-CG/heavy/C__G/run02/ba/target-a/roles/db/env.json",
+      "runtime": "native",
+      "server_version": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+      "config_sha256": "dc27f44ffcd0cba61728a6548ea492db44cc75cf3ce73b64aa7ecbf05216018c",
+      "image": null,
+      "image_id": null,
+      "container_network_mode": null,
+      "container_cpuset": "",
+      "init_sql_sha256": "e48ad3ac54109975fa4ef9293e3b5eef5f5ff86483775405c3c17164fb3a93c2",
+      "compose_files": []
+    },
+    "loadgen": {
+      "placement": "local",
+      "host_parameter": "ubuntu@exb-gen.redacted",
+      "address": "exb-gen.redacted",
+      "host_name": "exb-loadgen",
+      "commit_sha": "456361ca224a788de728d40d465e812a2046be83",
+      "checkout": "/home/ubuntu/exeris-benchmarks",
+      "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-CG/heavy/C__G/run02/ba/target-a/roles/loadgen/env.json",
+      "driver_script": "scenarios/entity-read-by-id/wrk.lua",
+      "driver_script_sha256": "a7d7373f86a6ac13a95eb1c7307b9a56dc159126a35a3d0c7cbf3b7697c3d791",
+      "tool_version": "wrk debian/4.1.0-4build2 [epoll] Copyright (C) 2012 Will Glozer"
+    }
+  },
+  "paths": {
+    "request": {
+      "from": "loadgen",
+      "to": "sut",
+      "address": "exb-sut.redacted:9029",
+      "direct": true,
+      "route": "exb-sut.redacted dev eth0 src exb-gen.redacted uid 1000 \\    cache"
+    },
+    "query": {
+      "from": "sut",
+      "to": "db",
+      "address": "exb-db.redacted:5432",
+      "direct": true,
+      "route": "exb-db.redacted dev eth0 src exb-sut.redacted uid 1000 \\    cache"
+    },
+    "control": "ssh from the loadgen host, ClearAllForwardings=yes, opened before warm-up and held; idle during the measurement window"
+  },
+  "tuned_pg_baseline_differences": [
+    {
+      "name": "db_cpuset",
+      "tuned_pg_baseline": "PostgreSQL container cpuset 4-7,12-15 on the shared host (runtime/compose/entity-read-by-id-db.tuned.yml)",
+      "this_run": "no container cpuset; PostgreSQL is confined by the hypervisor-level pinning of the database guest, recorded in roles.db.env_ref -> hypervisor_host_facts",
+      "container_cpuset": ""
+    },
+    {
+      "name": "db_network_path",
+      "tuned_pg_baseline": "host networking on the shared host; queries cross loopback",
+      "this_run": "no container on the database host; queries cross the LAN to exb-db.redacted:5432"
+    },
+    {
+      "name": "db_server",
+      "tuned_pg_baseline": "container image postgres:16.2; the benchmark role is a superuser",
+      "this_run": "PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) from the distribution package, same settings; the benchmark role owns its database and is not a superuser"
+    }
+  ],
+  "cpu_affinity": {
+    "target": null,
+    "load_driver": null,
+    "scope": "CPU ids of the host each process runs on. On a guest these are guest CPUs: they do not select host CPUs and do not isolate a core."
+  }
+}

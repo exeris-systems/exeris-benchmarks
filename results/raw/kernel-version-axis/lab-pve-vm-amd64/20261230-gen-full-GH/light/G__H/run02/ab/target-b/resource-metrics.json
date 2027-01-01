@@ -1,0 +1,29 @@
+{
+  "sample_count": 859,
+  "cpu_time_seconds": 3548.380000,
+  "host_logical_cpus": 4,
+  "cpu_util_percent_of_one_core": 394.4643,
+  "avg_cores_used": 3.9446,
+  "cpu_util_percent_of_host_total": 98.6150,
+  "rss_kb_min": 220140,
+  "rss_kb_avg": 236403,
+  "peak_rss_kb": 238572,
+  "vmsize_kb_min": 4694924,
+  "vmsize_kb_avg": 4694924,
+  "peak_vmsize_kb": 4694924,
+  "threads_min": 36,
+  "threads_avg": 36,
+  "peak_threads": 37,
+  "vmhwm_kb_max": 239168,
+  "smaps_rss_kb_avg": 236927,
+  "smaps_rss_kb_max": 239168,
+  "cgroup_memory_current_kb_avg": 215298,
+  "cgroup_memory_current_kb_max": 217768,
+  "jvm": {
+    "pid": 517306,
+    "heap_used_kb": 44704,
+    "heap_committed_kb": 65536,
+    "heap_reserved_kb": 1003520,
+    "nmt_enabled": false
+  }
+}

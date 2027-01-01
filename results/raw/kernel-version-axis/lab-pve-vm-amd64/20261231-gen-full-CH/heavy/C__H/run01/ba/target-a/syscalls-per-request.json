@@ -1,0 +1,22 @@
+{
+  "status": "measured",
+  "window_seconds": 20.021,
+  "requests_per_second": 10759.0,
+  "requests_per_second_whole_load": 10745.61,
+  "request_bytes": 56,
+  "note": "separate load after the measurement window; requests counted from the bytes the server received in the window",
+  "total": 27.4271,
+  "by_name": {
+    "read": 7.9998,
+    "epoll_ctl": 5.274,
+    "epoll_wait": 4.9078,
+    "write": 4.0001,
+    "futex": 3.2322,
+    "recvfrom": 1.0,
+    "sendto": 0.9999,
+    "clock_nanosleep": 0.0005,
+    "poll": 0.0001,
+    "sched_yield": 0.0001,
+    "other": 0.0125
+  }
+}

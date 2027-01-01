@@ -1,0 +1,50 @@
+{
+  "status": "measured",
+  "host_role": "loadgen",
+  "host_name": "exb-loadgen",
+  "scope": "CPU time on the load-generator host of the runner, the load driver it waits for and the SSH control masters, between the two snapshots that bracket the measurement window. The driver is in reaped_descendants. host_cpu in role-gates.json is the utilisation of the whole host.",
+  "not_included": [
+    "kernel network and softirq time not charged to one of these processes"
+  ],
+  "excluded_target_pid": null,
+  "window": {
+    "start_epoch_ms": 1798717582716,
+    "end_epoch_ms": 1798718482767,
+    "wall_seconds": 900.051499
+  },
+  "clk_tck": 100,
+  "host_logical_cpus": 8,
+  "cpu_ticks": {
+    "runner_shell": 0,
+    "reaped_descendants": 75844,
+    "live_descendants": 0,
+    "ssh_control_masters": 0,
+    "total": 75844
+  },
+  "cpu_seconds": 758.44,
+  "mean_cores": 0.8426628930040814,
+  "share_of_host_cpu_pct": 10.533286162551017,
+  "sut_side": {
+    "scope": "CPU time of the resource sampler on the SUT host (its shell and the commands it runs) from its start before the measurement window to its stop after it",
+    "host_name": "exb-sut",
+    "host_logical_cpus": 4,
+    "clk_tck": 100,
+    "lifetime_seconds": 900.348,
+    "status": "measured",
+    "cpu_ticks": {
+      "user": 576,
+      "system": 1433
+    },
+    "cpu_seconds": 20.09,
+    "mean_cores": 0.02231359429909324,
+    "share_of_host_cpu_pct": 0.557839857477331
+  },
+  "control_connections": {
+    "opened_before_window": true,
+    "same_connection_after_window": true,
+    "master_pids": {
+      "sut": "244896",
+      "db": "244919"
+    }
+  }
+}

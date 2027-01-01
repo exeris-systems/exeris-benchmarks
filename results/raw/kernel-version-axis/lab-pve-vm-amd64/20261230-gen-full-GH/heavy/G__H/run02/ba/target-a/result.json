@@ -1,0 +1,182 @@
+{
+  "schema_version": "1",
+  "run_id": "entity-read-by-id-20261231-051344-f448f849",
+  "timestamp": "2026-12-31T05:13:44Z",
+  "scenario": "entity-read-by-id",
+  "tool": "wrk",
+  "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/env.json",
+  "claim_scope": "exploratory",
+  "execution_class": "exploratory",
+  "comparison_axis": "within-tier",
+  "runner_status": "success",
+  "reproducibility_status": "complete",
+  "final_reason": "ok",
+  "transport_mode": "network-h1",
+  "tls": {
+    "enabled": false
+  },
+  "target": {
+    "repo": "exeris-benchmarks",
+    "version": "exeris-k0132-j25",
+    "tier": "community",
+    "mode": "baseline-db",
+    "protocol": "h1",
+    "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+    "arm": {
+      "target_id": "exeris-k0132-j25",
+      "arm": "H",
+      "staged_jar": "targets/_staging/exeris-community-app-k0.13.2-r25.jar",
+      "staged_jar_sha256": "94fa2d9508fd1bbcdc6fd25827a7f03a9f27027e3456cc40bc06901a73eb14e6",
+      "kernel_group_id": "eu.exeris",
+      "kernel_version": "0.13.2",
+      "jdk_version": "25.0.4+7-LTS",
+      "jvm_flags": [
+        "--add-opens",
+        "java.base/sun.nio.ch=ALL-UNNAMED",
+        "--add-opens",
+        "java.base/java.io=ALL-UNNAMED",
+        "--enable-native-access=ALL-UNNAMED"
+      ],
+      "jdbc_params": "preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false"
+    }
+  },
+  "seed_ref": {
+    "manifest_version": "1",
+    "scenario_id": "entity-read-by-id",
+    "schema_migration_version": "V1",
+    "entity_count": 1000,
+    "verified": true
+  },
+  "run_config": {
+    "duration_seconds": 120,
+    "warmup_seconds": 60,
+    "threads": 4,
+    "connections": 128,
+    "backend_network_mode": "host",
+    "endpoint_path": "/api/v1/users",
+    "contract_id": "fixed_contract_lab_pve_h1_v1",
+    "metadata": {
+      "hardware_profile": "lab-pve-vm-amd64"
+    },
+    "track_id": "track-lab-heavy-G__H-ba-02"
+  },
+  "metrics": {
+    "throughput_rps": 10758.74,
+    "latency_mean_us": 11900.000000,
+    "latency_stdev_us": 2610.000000,
+    "latency_max_us": 115510.000000,
+    "latency_p50_us": 11370.000000,
+    "latency_p75_us": 13770.000000,
+    "latency_p90_us": 15060.000000,
+    "latency_p99_us": 18330.000000,
+    "total_requests": 1291437,
+    "total_errors": 0,
+    "error_rate_pct": 0.000000
+  },
+  "notes": "backendMode=default-vt targetRuntimeEffective=community targetBuild=jvm cpuAffinity=none clientCpuAffinity=none",
+  "tags": [
+    "backend-mode:default-vt",
+    "target-runtime-effective:community",
+    "target-build:jvm"
+  ],
+  "raw_output": "Running 2m test @ http://exb-sut.redacted:9030/api/v1/users\n  4 threads and 128 connections\n  Thread Stats   Avg      Stdev     Max   +/- Stdev\n    Latency    11.90ms    2.61ms 115.51ms   72.52%\n    Req/Sec     2.70k    88.65     3.01k    73.52%\n  Latency Distribution\n     50%   11.37ms\n     75%   13.77ms\n     90%   15.06ms\n     99%   18.33ms\n  1291437 requests in 2.00m, 11.07GB read\nRequests/sec:  10758.74\nTransfer/sec:     94.42MB\n",
+  "role_topology": {
+    "topology": "single-host-vm-bridge",
+    "orchestrator_role": "loadgen",
+    "roles": {
+      "sut": {
+        "placement": "remote",
+        "host_parameter": "ubuntu@exb-sut.redacted",
+        "address": "exb-sut.redacted",
+        "host_name": "exb-sut",
+        "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+        "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/roles/sut/env.json",
+        "checkout": "/home/ubuntu/exeris-benchmarks"
+      },
+      "db": {
+        "placement": "remote",
+        "host_parameter": "ubuntu@exb-db.redacted",
+        "address": "exb-db.redacted",
+        "host_name": "exb-db",
+        "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+        "checkout": "/home/ubuntu/exeris-benchmarks",
+        "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/roles/db/env.json",
+        "runtime": "native",
+        "server_version": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+        "config_sha256": "dc27f44ffcd0cba61728a6548ea492db44cc75cf3ce73b64aa7ecbf05216018c",
+        "image": null,
+        "image_id": null,
+        "container_network_mode": null,
+        "container_cpuset": "",
+        "init_sql_sha256": "e48ad3ac54109975fa4ef9293e3b5eef5f5ff86483775405c3c17164fb3a93c2",
+        "compose_files": []
+      },
+      "loadgen": {
+        "placement": "local",
+        "host_parameter": "ubuntu@exb-gen.redacted",
+        "address": "exb-gen.redacted",
+        "host_name": "exb-loadgen",
+        "commit_sha": "f448f849f1a1be860f2ecad0c2846358ef937d52",
+        "checkout": "/home/ubuntu/exeris-benchmarks",
+        "env_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/roles/loadgen/env.json",
+        "driver_script": "scenarios/entity-read-by-id/wrk.lua",
+        "driver_script_sha256": "a7d7373f86a6ac13a95eb1c7307b9a56dc159126a35a3d0c7cbf3b7697c3d791",
+        "tool_version": "wrk debian/4.1.0-4build2 [epoll] Copyright (C) 2012 Will Glozer"
+      }
+    },
+    "paths": {
+      "request": {
+        "from": "loadgen",
+        "to": "sut",
+        "address": "exb-sut.redacted:9030",
+        "direct": true,
+        "route": "exb-sut.redacted dev eth0 src exb-gen.redacted uid 1000 \\    cache"
+      },
+      "query": {
+        "from": "sut",
+        "to": "db",
+        "address": "exb-db.redacted:5432",
+        "direct": true,
+        "route": "exb-db.redacted dev eth0 src exb-sut.redacted uid 1000 \\    cache"
+      },
+      "control": "ssh from the loadgen host, ClearAllForwardings=yes, opened before warm-up and held; idle during the measurement window"
+    },
+    "tuned_pg_baseline_differences": [
+      {
+        "name": "db_cpuset",
+        "tuned_pg_baseline": "PostgreSQL container cpuset 4-7,12-15 on the shared host (runtime/compose/entity-read-by-id-db.tuned.yml)",
+        "this_run": "no container cpuset; PostgreSQL is confined by the hypervisor-level pinning of the database guest, recorded in roles.db.env_ref -> hypervisor_host_facts",
+        "container_cpuset": ""
+      },
+      {
+        "name": "db_network_path",
+        "tuned_pg_baseline": "host networking on the shared host; queries cross loopback",
+        "this_run": "no container on the database host; queries cross the LAN to exb-db.redacted:5432"
+      },
+      {
+        "name": "db_server",
+        "tuned_pg_baseline": "container image postgres:16.2; the benchmark role is a superuser",
+        "this_run": "PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) from the distribution package, same settings; the benchmark role owns its database and is not a superuser"
+      }
+    ],
+    "cpu_affinity": {
+      "target": null,
+      "load_driver": null,
+      "scope": "CPU ids of the host each process runs on. On a guest these are guest CPUs: they do not select host CPUs and do not isolate a core."
+    },
+    "gates": {
+      "role_commits_equal": {
+        "status": "pass"
+      },
+      "guest_steal": {
+        "status": "pass"
+      },
+      "clocks_close": {
+        "status": "pass"
+      }
+    },
+    "gates_overall": "pass",
+    "gates_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/role-gates.json",
+    "orchestrator_cost_ref": "/home/ubuntu/exeris-benchmarks/results/raw/kernel-version-axis/lab-pve-vm-amd64/20261230-gen-full-GH/heavy/G__H/run02/ba/target-a/orchestrator-cost.json"
+  }
+}

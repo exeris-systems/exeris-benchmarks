@@ -1,0 +1,46 @@
+{
+  "schema_version": "1",
+  "status": "measured",
+  "problems": [],
+  "scope": "CPU time of each guest's vhost threads on the hypervisor host over the trial's measurement window, interpolated between 1 s samples on the host clock. The guest does not see this work: guest cpu_time_seconds and CPU per request exclude it.",
+  "window": {
+    "start_epoch_ms": 1798664409254,
+    "end_epoch_ms": 1798664529319
+  },
+  "guest_side": {
+    "target_cpu_time_seconds": 387.98,
+    "target_cpu_us_per_request": 296.862
+  },
+  "host_side": {
+    "sut": {
+      "vmid": 7801,
+      "vhost_cpu_seconds": 81.627,
+      "vhost_threads": 4,
+      "vhost_mean_cores": 0.6799,
+      "vhost_cpu_us_per_request": 62.457,
+      "other_helper_cpu_seconds": 0.05,
+      "vcpu_threads_cpu_seconds": 425.819,
+      "thread_layout_ok": true
+    },
+    "db": {
+      "vmid": 7802,
+      "vhost_cpu_seconds": 71.138,
+      "vhost_threads": 4,
+      "vhost_mean_cores": 0.5925,
+      "vhost_cpu_us_per_request": 54.431,
+      "other_helper_cpu_seconds": 0.06,
+      "vcpu_threads_cpu_seconds": 952.266,
+      "thread_layout_ok": true
+    },
+    "loadgen": {
+      "vmid": 7803,
+      "vhost_cpu_seconds": 26.468,
+      "vhost_threads": 4,
+      "vhost_mean_cores": 0.2204,
+      "vhost_cpu_us_per_request": 20.252,
+      "other_helper_cpu_seconds": 0.05,
+      "vcpu_threads_cpu_seconds": 89.312,
+      "thread_layout_ok": true
+    }
+  }
+}

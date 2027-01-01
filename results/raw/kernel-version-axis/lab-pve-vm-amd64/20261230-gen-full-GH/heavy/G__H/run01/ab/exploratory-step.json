@@ -1,0 +1,32 @@
+{
+  "schema_version": "1",
+  "mode": "leg",
+  "step_status": "usable",
+  "reasons": [],
+  "execution_class": "exploratory",
+  "comparison_policy": "within_profile_kernel_axis_legs_only",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "single-host-vm-bridge",
+  "orchestrator_role": "loadgen",
+  "contract_key": "heavy",
+  "contract_id": "fixed_contract_lab_pve_h1_v1",
+  "leg": "G->H",
+  "order": "ab",
+  "run": 1,
+  "track_id": "track-lab-heavy-G__H-ab-01",
+  "arms": {
+    "target-a": {
+      "target_id": "exeris-k0120-j25",
+      "result_ref": "target-a/result.json",
+      "runner_exit": 0,
+      "gates_overall": "pass"
+    },
+    "target-b": {
+      "target_id": "exeris-k0132-j25",
+      "result_ref": "target-b/result.json",
+      "runner_exit": 0,
+      "gates_overall": "pass"
+    }
+  },
+  "eligibility_reasons": []
+}

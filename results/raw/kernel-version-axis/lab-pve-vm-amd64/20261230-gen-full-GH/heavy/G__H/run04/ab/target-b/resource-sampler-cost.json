@@ -1,0 +1,15 @@
+{
+  "scope": "CPU time of the resource sampler on the SUT host (its shell and the commands it runs) from its start before the measurement window to its stop after it",
+  "host_name": "exb-sut",
+  "host_logical_cpus": 4,
+  "clk_tck": 100,
+  "lifetime_seconds": 120.369,
+  "status": "measured",
+  "cpu_ticks": {
+    "user": 59,
+    "system": 252
+  },
+  "cpu_seconds": 3.11,
+  "mean_cores": 0.025837217223703777,
+  "share_of_host_cpu_pct": 0.6459304305925945
+}

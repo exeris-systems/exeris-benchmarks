@@ -1,0 +1,245 @@
+{
+  "label": "DIAGNOSTIC ONLY - non_eligible",
+  "sut_host_cpus": [
+    2,
+    3,
+    18,
+    19
+  ],
+  "column_order": [
+    0,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    1,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    2,
+    30,
+    31,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "busy_to_clock_correlation": {
+    "column_order": 0.727,
+    "numbers_sorted_with_slash": 0.342
+  },
+  "windows": [
+    {
+      "window": "bridge-a-1",
+      "rps": 41896,
+      "process_cpu_us_per_request": 94.81,
+      "sut_cores_ghz": 4.414,
+      "host_softirq_us_per_request": 0.049,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "bridge-a-2",
+      "rps": 42460,
+      "process_cpu_us_per_request": 93.51,
+      "sut_cores_ghz": 4.432,
+      "host_softirq_us_per_request": 0.039,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "bridge-a-3",
+      "rps": 43676,
+      "process_cpu_us_per_request": 90.89,
+      "sut_cores_ghz": 4.427,
+      "host_softirq_us_per_request": 0.038,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "lan-1-off",
+      "rps": 47564,
+      "process_cpu_us_per_request": 83.54,
+      "sut_cores_ghz": 4.625,
+      "host_softirq_us_per_request": 6.125,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "lan-2-on",
+      "rps": 45376,
+      "process_cpu_us_per_request": 87.53,
+      "sut_cores_ghz": 4.407,
+      "host_softirq_us_per_request": 7.176,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "lan-3-off",
+      "rps": 47825,
+      "process_cpu_us_per_request": 83.03,
+      "sut_cores_ghz": 4.62,
+      "host_softirq_us_per_request": 6.704,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "lan-4-on",
+      "rps": 45820,
+      "process_cpu_us_per_request": 86.69,
+      "sut_cores_ghz": 4.439,
+      "host_softirq_us_per_request": 7.252,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "lan-5-off",
+      "rps": 47843,
+      "process_cpu_us_per_request": 83.02,
+      "sut_cores_ghz": 4.616,
+      "host_softirq_us_per_request": 6.616,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "bridge-b-1",
+      "rps": 42994,
+      "process_cpu_us_per_request": 92.36,
+      "sut_cores_ghz": 4.406,
+      "host_softirq_us_per_request": 0.04,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "bridge-b-2",
+      "rps": 44263,
+      "process_cpu_us_per_request": 89.7,
+      "sut_cores_ghz": 4.423,
+      "host_softirq_us_per_request": 0.056,
+      "host_irq_us_per_request": 0.0
+    },
+    {
+      "window": "bridge-b-3",
+      "rps": 44225,
+      "process_cpu_us_per_request": 89.75,
+      "sut_cores_ghz": 4.423,
+      "host_softirq_us_per_request": 0.028,
+      "host_irq_us_per_request": 0.0
+    }
+  ],
+  "conditions": {
+    "bridge": {
+      "windows": 6,
+      "rps": {
+        "mean": 43252.333,
+        "min": 41896,
+        "max": 44263
+      },
+      "process_cpu_us_per_request": {
+        "mean": 91.837,
+        "min": 89.7,
+        "max": 94.81
+      },
+      "sut_cores_ghz": {
+        "mean": 4.421,
+        "min": 4.406,
+        "max": 4.432
+      },
+      "host_softirq_us_per_request": {
+        "mean": 0.042,
+        "min": 0.028,
+        "max": 0.056
+      },
+      "host_irq_us_per_request": {
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    },
+    "lan, neighbours idle": {
+      "windows": 3,
+      "rps": {
+        "mean": 47744,
+        "min": 47564,
+        "max": 47843
+      },
+      "process_cpu_us_per_request": {
+        "mean": 83.197,
+        "min": 83.02,
+        "max": 83.54
+      },
+      "sut_cores_ghz": {
+        "mean": 4.62,
+        "min": 4.616,
+        "max": 4.625
+      },
+      "host_softirq_us_per_request": {
+        "mean": 6.482,
+        "min": 6.125,
+        "max": 6.704
+      },
+      "host_irq_us_per_request": {
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    },
+    "lan, neighbours loaded": {
+      "windows": 2,
+      "rps": {
+        "mean": 45598,
+        "min": 45376,
+        "max": 45820
+      },
+      "process_cpu_us_per_request": {
+        "mean": 87.11,
+        "min": 86.69,
+        "max": 87.53
+      },
+      "sut_cores_ghz": {
+        "mean": 4.423,
+        "min": 4.407,
+        "max": 4.439
+      },
+      "host_softirq_us_per_request": {
+        "mean": 7.214,
+        "min": 7.176,
+        "max": 7.252
+      },
+      "host_irq_us_per_request": {
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    }
+  },
+  "column_order_check": {
+    "host_listing_equals_column_order": true,
+    "loaded_cpu": 1,
+    "columns_that_rose_most": [
+      11,
+      16
+    ],
+    "their_cpus": [
+      1,
+      24
+    ],
+    "core_of_loaded_cpu": [
+      1,
+      17
+    ],
+    "rise_mhz": [
+      2852,
+      1845
+    ],
+    "idle_rows": 10,
+    "load_rows": 28
+  }
+}

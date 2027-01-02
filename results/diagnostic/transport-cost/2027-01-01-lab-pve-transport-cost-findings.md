@@ -15,12 +15,18 @@
 > qualify or refute a claim and may never establish one. §9 lists the places where it qualifies
 > earlier material.
 
-**Provenance of the figures.** §2 was re-derived for this note by running
-`scripts/summarize-kernel-version-axis.sh` on the three campaign directories at commit `1eae596f`.
-The gate counts in §8 were aggregated from `results/diagnostic/transport-cost/gate-re-evaluation.csv`,
-and the start series in §4.1 was checked against `20261230-starts8/DIAGNOSTIC.md`. Every other figure
-is transcribed from the run summaries written during the session and has **not** been re-derived
-from the raw artefacts. Nobody other than the author has re-derived anything.
+**Provenance of the figures.** On 2 January 2027 the result tables and the figures quoted from
+them were re-derived from the artefacts in this repository: §2 with `scripts/summarize-kernel-version-axis.sh`, the rest from each run's
+`result.json`, `resource-metrics.json`, `diagnostic.json` and the files beside them, and §8 from
+`gate-re-evaluation.csv`. Figures whose raw files are too large for the repository (the user/system split
+of the campaigns, the JFR recording of §7) were re-derived from the originals, and a small extract is in
+`20270102-report-extract/`. §14 lists every statement that changed.
+
+Not re-derived: the wire capture on kernel 0.10.1 and the local capture of the heavy contract (§5), the
+14 % steal figure (§8) and the `iperf3` figure (§3.1), for which the repository holds no data; the
+attribution of profile frames to source changes (§2.3); the garbage-collection statements (§4.2, §8); the
+steps of single threads in `20261230-long` (§7); and the repository search of §11. The clock and softirq
+figures of §3.1 were read from `host-clock.json`, not recomputed from the host log.
 
 ---
 
@@ -34,7 +40,8 @@ later data contradicted).
    0.11.0 (95 % CI +1.14 to +2.38). 0.13.2 is not distinguishable from 0.12.0. The direct leg
    0.11.0 → 0.13.2 reads +3.64 % (CI +2.15 to +5.14), which is more than the two steps add up to.
    The legs are not transitive on this contract, so the size of the change from 0.11.0 to 0.13.2 is
-   known only as "between roughly 1 % and 4 %". *Measured; the disagreement is unexplained.*
+   known only as from about 1 % (sum of the steps) to 5 % (upper bound of the direct leg).
+   *Measured; the disagreement is unexplained.*
 2. **Kernel version, heavy contract (exploratory).** The three legs agree: about +0.9 % CPU per
    request from 0.11.0 to 0.13.2, and arm levels repeat across campaigns within 0.1 %. *Measured.*
 3. **Where the 0.12.0 step comes from.** A CPU profile attributes about 1 µs of user time per
@@ -52,21 +59,26 @@ later data contradicted).
    difference is the processor's clock, which falls when the neighbouring guests are busy.
    *Measured with a forcing test; the other half is not attributed.*
 5. **At a fixed rate, CPU per request is not a property of the server alone.** With the same Exeris
-   process and the same 20,000 requests/s, the figure ranged from about 64 to about 107 µs depending
-   on how the load generator spaced its requests. `wrk2` fixes the spacing when it starts, so the
-   figure changed between `wrk2` starts by up to 9 %. *Measured, with a control.*
+   build and the same 20,000 requests/s, the figure ranged from about 64 to about 107 µs across
+   separate processes, load generators and generator settings. Inside one process the widest range was
+   63.6–76.0 µs (`wrk2` with two threads). `wrk2` fixes the spacing of its requests when it starts, so
+   the figure changed between `wrk2` starts: by 9–15 % with four threads and 128 connections, by 20 %
+   with two threads. *Measured, with a control.*
 6. **For Exeris, a request that arrives alone costs a chain of thread hand-offs.** With evenly
    spaced arrivals there are about 2.6 wake-ups of a sleeping carrier thread per request and about
    7 `futex` calls. Few of those wake-ups find no work. *Measured by two methods that disagree on
    the absolute count.*
-7. **`jdk.pollerMode=1` is not a free improvement.** It removes 3.7 system calls per request and
-   about 4 % of CPU at a fixed rate, and it costs 6.3 % of throughput at saturation on the light
-   contract. *Measured.*
-8. **Warm-up at a fixed rate takes four to seven minutes**, and the user-time steps coincide with
-   one deoptimisation of `ForkJoinPool.runWorker` per worker thread. *Measured in one run; the
-   causal link is a hypothesis.*
+7. **`jdk.pollerMode=1` is a trade at saturation on the light contract: about 6 % less throughput for a
+   much shorter tail.** Requests/s fall by 6.3 %, CPU per request rises by 6.2 % and p50 rises from 2.5 to
+   3.1 ms, while `wrk` reports p99 falling from 21 to 5.8 ms and the longest response from 83 to 35 ms
+   (means of six runs). `wrk` back-fills samples after slow responses, which inflates the p90 and p99 of
+   the default mode; the maximum is a real response (§6.3). At a fixed rate mode 1 removes 3.7 system
+   calls per request and about 4 % of CPU. *Measured.*
+8. **Warm-up at a fixed rate takes about three and a half to seven minutes**, and the user-time steps
+   coincide with one deoptimisation of `ForkJoinPool.runWorker` per worker thread. *Duration measured in four runs,
+   the coincidence in one; the causal link is a hypothesis.*
 
-Eleven readings and predictions made during the session were withdrawn; they are listed in §10 so that
+Twelve readings and predictions made during the session were withdrawn; they are listed in §10 so that
 nobody re-derives them from the chat history.
 
 ---
@@ -104,8 +116,9 @@ Arm H moves by 1.3 % between two campaigns run a day apart. That between-campaig
 large as the effect being measured, and the per-leg confidence intervals, which are computed inside
 one campaign, do not include it. In the direct leg the order halves also differ by 1.7 points: H
 is slower when it runs second. What the three campaigns support together is that 0.12.0 is more
-expensive than 0.11.0 on this contract, that 0.13.2 is no cheaper than 0.12.0, and that the size
-of the whole change is not pinned down.
+expensive than 0.11.0 on this contract, that 0.13.2 is not distinguishable from 0.12.0 (the interval
+of −1.86 to +0.50 % does not exclude that it is cheaper), and that the size of the whole change is
+pinned down only to the range from about 1 % (sum of the steps) to 5 % (upper bound of the direct leg).
 
 Two later campaigns with the same arm and layout read 90.8 µs (`20261231-pm-*`, default mode) and
 91.7 µs (§3.1). Arm H has therefore been measured at 89.8, 90.8, 91.0 and 91.7 µs, a span of 2.1 %
@@ -114,7 +127,8 @@ carry no information.
 
 User time carries most of the C → G difference (19.5 → 20.4 µs, +4.7 %), and it is the same in the
 first and the last third of the measurement window (+0.9 and +1.1 µs), so unfinished warm-up does
-not explain it. The thirds are divided by the window's mean rate, because `wrk` reports no other.
+not explain it. The thirds are divided by the window's mean rate, because `wrk` reports no other. The
+split per window is in `20270102-report-extract/cpu-split-per-window.csv`.
 
 ### 2.2 Heavy contract (`GET /api/v1/users`)
 
@@ -147,7 +161,7 @@ pattern. Values are µs per request on the profile's scale, which reads about 20
 | `JdbcRowCursor.columnPolicy` → `declaredTypeName` → `PgResultSetMetaData.getColumnTypeName` | 0 / 0 | 0.40 / 0.37 | New column-type check on `getString` in `JdbcQueryResult` |
 | Clock read (`os::javaTimeNanos`) | 0.33 / 0.35 | 0.53 / 0.55 | `lastActivityNanos` on the write paths of `NativeTcpStream`; a new read in `PersistenceSessionBox.getOrAcquireInternal` |
 | `ScopedValue.findBinding` | 0.14 / 0.17 | 0.32 / 0.40 | Mostly `isBound` in the `CommunityHttpExchange` constructor; the dispatcher binds more values per request |
-| `LruCache.borrow` in `JdbcPersistenceConnection.prepare` | 0.20 / 0.27 | 0.38 / 0.42 | File changed (SQL translation cache among others); the line is not identified |
+| `LruCache.borrow` in `JdbcPersistenceConnection.prepare` | 0.19 / 0.19 | 0.38 / 0.42 | File changed (SQL translation cache among others); the line is not identified |
 | Minor: `CanonicalHeaderNames.tailMatches`, `HashMap.newNode`, Jackson `CharTypes.altEscapesFor` | about 0 | 0.05–0.09 each | New header-name comparison; the others are not attributed |
 
 Together about 1.0 µs on the profile's scale, about 0.85 µs on the `/proc` scale, against +0.9 µs
@@ -172,7 +186,8 @@ not with the number of rows.
 
 Source of both CPU columns: `cpu_time_seconds` in each run's `resource-metrics.json`, divided by
 `total_requests` in its `result.json`. The user and system parts are the same ticks, from
-`resource-samples.csv` beside it. The samples of the heavy loopback rows span 119.2–119.3 s of a 120 s
+`resource-samples.csv`. That file is beside the runs on `pve2`; for the runs on `pve3` it is not in the
+repository, and their split is in `20270102-report-extract/cpu-split-per-window.csv`. The samples of the heavy loopback rows span 119.2–119.3 s of a 120 s
 window, so those rows read up to about 0.7 % low; in the other rows the gap is at most 0.1 %.
 
 - On one host, separating the roles raises the light contract's guest CPU per request from about
@@ -192,7 +207,7 @@ window, so those rows read up to about 0.7 % low; in the other rows the gap is a
   0.4 % in CPU per request, which is less than two identical runs differ (1.2 %). Only RSS moves,
   by about 90 MB.
 - *Host.* A CPU-only test gives the two hosts within 0.3 % on four CPUs; on one CPU `pve3` is 1.4–
-  2.4 % faster. In the three-guest runs `pve2` came out about 3 % ahead. vCPUs are pinned one to one
+  2.4 % faster (`20270102-report-extract/host-cpu-parity.json`). In the three-guest runs `pve2` came out about 3 % ahead. vCPUs are pinned one to one
   on `pve2` and float inside a set on `pve3`, and the neighbouring guests differ; these were not
   separated.
 
@@ -219,7 +234,7 @@ no request errors.
 | System calls per request | 10.69 | 10.72 | same |
 | `futex` per request | 0.016 | 0.019 | |
 | Voluntary / involuntary switches | 0.573 / 0.519 | 0.528 / 0.473 | |
-| CPU busy, SUT / database guest | 99.6 % / 48 % | 99.6 % / 51 % | |
+| CPU busy, SUT / database guest | 99.7 % / 48 % | 99.6 % / 51 % | |
 | Busiest link direction | 172 Mbit/s | 193 Mbit/s | +12.2 % |
 | Steal, maximum | 0.08 % | 0.08 % | |
 
@@ -233,9 +248,14 @@ The ranges of throughput and of CPU per request do not touch. What the table sup
   physical network card. That is more than the 3.3 µs by which the SUT guest's vhost time falls, so
   the host's side is not cheaper on the LAN. The host reports 0 for hardware interrupts in both
   layouts, which means that the kernel accounts none there, not that there were none.
-- **Latency is not evidence about the network here.** p50 falls from 2.54 to 2.24 ms and p99 from
-  21.8 to 17.4 ms, but in a closed loop with 128 connections the mean response time is 128 divided by
-  the throughput (2.98 and 2.66 ms). Faster responses are the same fact as more requests.
+- **Latency is not evidence about the network here.** `wrk` reports p50 falling from 2.54 to 2.24 ms
+  and p99 from 21.8 to 17.4 ms, but in a closed loop with 128 connections the mean response time is 128
+  divided by the throughput (2.98 and 2.66 ms). Faster responses are the same fact as more requests.
+- **`wrk`'s own latency figures are higher than that, by construction.** Its reported means are 3.99 and
+  3.43 ms. `wrk` 4.1.0 corrects for coordinated omission (`stats_correct`): for every response longer than
+  twice the mean interval it adds made-up samples, one interval apart, below that response. They raise
+  the mean, p90 and p99, so the p99 figures above are not the 99th percentile of the responses that
+  were received. The maximum is not affected.
 
 **What the difference is made of.** *Status: diagnostic, `non_eligible`.* The LAN layout was run
 again with the idle database and load-generator guests on `pve3` either left idle or given a
@@ -256,8 +276,8 @@ saturation, windows without `perf`:
   are all candidates. The guest's `cache-misses` counter reads practically zero and is unusable, so
   the cache is unchecked.
 - Hardware counters point the same way: cycles and instructions per request are within about 1 %
-  across the three conditions (304,200–307,600 and 139,600–140,100), and the cycle rate is about
-  3.5 % lower on the bridge and with loaded neighbours. `perf` lowers throughput by about 40 %, so
+  across the three conditions (304,200–307,600 and 139,600–140,100), and the cycle rate is 4.3 % lower
+  on the bridge and 5.2 % lower with loaded neighbours than with idle ones. `perf` lowers throughput by about 40 %, so
   the equality of cycles cannot be carried over to undisturbed runs.
 - The order of the columns in the frequency log was checked directly on `pve3`: with host CPU 1
   loaded for 30 s, the column assigned to CPU 1 rose most (by 2.85 GHz), and the host's own listing
@@ -327,21 +347,24 @@ divided by its mean: 1 for random arrivals, more for bursts, 0 for an even strea
 | 5 | 3.06 | 23.7 | 56.6 | 6.4 |
 | the other six | 3.54–3.80 | 24.6–25.0 | 58.1–58.8 | 2.2–3.3 |
 
-The order holds throughout: the burstier the arrivals, the fewer `futex` calls and the cheaper the
-request. It is a scale, not two states; the two clusters of §4.1 were the two ends most often hit.
+The tendency is that burstier arrivals come with fewer `futex` calls and a cheaper request. It is not a
+rule: among the six similar windows the order does not hold, and in the control below the dearest window
+with two threads (76.0 µs) is one of the burstier ones (dispersion 10.0). Nor does dispersion compare
+across generator settings. It is a scale, not two states; the two clusters of §4.1 were the two ends most
+often hit.
 
 **Control** (`20261231-ctl-*`), one warmed Exeris process per configuration, eight windows each:
 
 | `wrk2` | Windows at least twice as bursty as typical | `futex` per request, bursty / typical | Dispersion, bursty / typical |
 |---|---:|---|---|
 | 1 thread, 128 connections | 4 of 8 | 0.51–0.84 / 1.23 | 38–55 / 14–19 |
-| 2 threads, 128 connections | 3 of 8 | 0.63–1.50 / 1.78–1.87 | 19–65 / 3–10 |
+| 2 threads, 128 connections | 4 of 8 | 0.63–1.78 / 1.79–1.87 | 10–65 / 3.3–6.6 |
 | 4 threads, 128 connections | 1 of 8 | 2.94 / 3.70–4.01 | 7.4 / 1.9–3.3 |
 | 8 threads, 128 connections | 0 of 8 | – / 4.73–5.23 | – / 1.4–2.5 |
 | 4 threads, 64 connections | 0 of 8 | – / 3.82–4.43 | – / 2.4–3.9 |
 | 4 threads, 256 connections | 4 of 8 | 2.73–2.97 / 3.56–3.69 | 10–12 / 2.7–3.4 |
 
-From one to eight `wrk2` threads the cost of a request rises by about 10 µs of user and 16 µs of
+From one to eight `wrk2` threads the cost of a request rises by about 10 µs of user and 17 µs of
 system time, with the same server and the same rate.
 
 **Hypothesis, not established:** each `wrk2` thread sends about once per millisecond, and the
@@ -353,8 +376,27 @@ receives one large burst per millisecond and its threads stay awake between requ
 Hyperfoil 0.30.0 (its `wrk2` command for even spacing, a constant-rate phase with exponential gaps
 for random arrivals), run with ZGC, against `wrk2` with four threads. Eight windows of 60 s per
 pattern and server, from two processes, in the order Exeris, Quarkus, Quarkus, Exeris. Hyperfoil
-uses `epoll_pwait2` in this guest. Under Hyperfoil the start-to-start spread of CPU per request is
-below 1 %; under `wrk2` it is 9 %.
+uses `epoll_pwait2` in this guest.
+
+Spread of CPU per request between windows (highest over lowest, minus one). "Inside" is the four windows
+of one server process, given for each of the two processes; "across" is all eight windows:
+
+| Rate | Pattern | Exeris, inside | Exeris, across | Quarkus, inside | Quarkus, across |
+|---|---|---:|---:|---:|---:|
+| 20,000 | even | 0.4 / 0.6 % | 1.8 % | 0.1 / 0.1 % | 0.2 % |
+| 20,000 | random | 0.5 / 0.7 % | 1.4 % | 0.3 / 0.1 % | 0.3 % |
+| 20,000 | `wrk2`, 4 threads | 9.5 / 0.7 % | 9.5 % | 1.1 / 1.7 % | 1.7 % |
+| 12,000 | even | 3.6 / 3.0 % | 4.0 % | 1.8 / 3.1 % | 3.2 % |
+| 12,000 | random | 1.2 / 0.9 % | 1.7 % | 0.4 / 1.9 % | 1.9 % |
+| 12,000 | `wrk2`, 4 threads | 8.4 / 1.3 % | 8.4 % | 6.6 / 7.6 % | 8.1 % |
+
+**† The user/system split is not interpretable with even arrivals, and neither is the CPU time of the
+whole guest.** The kernel assigns both by sampling at the timer tick, and evenly spaced requests can run
+in step with the tick. At 12,000 requests/s the total of the Exeris process stays within 122–127 µs while
+its user part ranges from 34 to 64 µs between windows and the whole-guest figure from 52 to 223 µs; for
+Quarkus the ranges are 185–191, 76–106 and 87–239 µs. At 20,000 the user part moves less (31–36 and
+66–69 µs); it is marked as a precaution. Process totals stand. That the tick is the cause is an inference
+from this pattern, not a measurement.
 
 **20,000 requests/s** (`20261231-patterns`). Idle timeouts were at their defaults in this run
 (Exeris 30 s, Quarkus 30 min), so only the Exeris server replaced idle connections inside a window.
@@ -363,7 +405,7 @@ below 1 %; under `wrk2` it is 9 %.
 
 | Pattern | Dispersion | CPU per request (range) | User / system | `futex` | Voluntary switches | Connections used |
 |---|---:|---:|---|---:|---:|---|
-| even | 0.05 | 106.9 µs (105.8–107.7) | 34.0 / 72.8 | 6.91 | 4.76 | 39–100 |
+| even | 0.05 | 106.9 µs (105.8–107.7) | 34.0 / 72.8 † | 6.91 | 4.76 | 39–100 |
 | random | 1.06 | 100.4 µs (99.6–101.0) | 32.1 / 68.3 | 6.32 | 4.18 | 48–119 |
 | `wrk2`, 4 threads | 3.02 | 82.5 µs (76.6–83.9) | 24.2 / 58.3 | 3.81 | 2.45 | 128 |
 
@@ -371,7 +413,7 @@ below 1 %; under `wrk2` it is 9 %.
 
 | Pattern | Dispersion | CPU per request (range) | User / system | `futex` | Voluntary switches | Connections used |
 |---|---:|---:|---|---:|---:|---|
-| even | 0.05 | 146.1 µs (145.9–146.2) | 68.3 / 77.7 | 3.97 | 3.28 | 128 |
+| even | 0.05 | 146.1 µs (145.9–146.2) | 68.3 / 77.7 † | 3.97 | 3.28 | 128 |
 | random | 1.05 | 137.3 µs (137.1–137.6) | 63.9 / 73.3 | 4.03 | 2.93 | 128 |
 | `wrk2`, 4 threads | 8.40 | 104.0 µs (103.0–104.8) | 48.1 / 55.8 | 1.79 | 1.00 | 128 |
 
@@ -387,7 +429,7 @@ connection replaced, no connection errors.
 
 | Pattern | CPU per request (range) | User / system | `futex` | Voluntary switches | Connections used | Latency-valid windows |
 |---|---:|---|---:|---:|---|---:|
-| even | 125.1 µs (122.3–127.2) | 46.7 / 78.3 | 12.14 | 6.67 | 20–55 | 8 of 8 |
+| even | 125.1 µs (122.3–127.2) | 46.7 / 78.3 † | 12.14 | 6.67 | 20–55 | 8 of 8 |
 | random | 115.6 µs (114.5–116.5) | 40.9 / 74.7 | 10.20 | 5.75 | 22–77 | 8 of 8 |
 | `wrk2`, 4 threads | 97.1 µs (91.8–99.5) | 31.8 / 65.3 | 6.48 | 3.64 | 128 | 8 of 8 |
 
@@ -395,7 +437,7 @@ connection replaced, no connection errors.
 
 | Pattern | CPU per request (range) | User / system | `futex` | Voluntary switches | Connections used | Latency-valid windows |
 |---|---:|---|---:|---:|---|---:|
-| even | 189.1 µs (185.2–191.2) | 87.6 / 101.5 | 11.24 | 6.99 | 74–88 | 6 of 8 |
+| even | 189.1 µs (185.2–191.2) | 87.6 / 101.5 † | 11.24 | 6.99 | 74–88 | 6 of 8 |
 | random | 166.3 µs (163.9–166.9) | 78.7 / 87.6 | 8.96 | 5.32 | 80–101 | 7 of 8 |
 | `wrk2`, 4 threads | 132.2 µs (125.7–135.9) | 63.3 / 68.9 | 4.77 | 2.82 | 128 | 8 of 8 |
 
@@ -426,7 +468,7 @@ segments to PostgreSQL and two from it. The first exchange carries `BEGIN` toget
 95 from it. The pool runs with `autoCommit=false`, `query()` does not commit, and
 `JdbcPersistenceConnection.close()` rolls back when the connection is returned after the response.
 On kernel 0.10.1 (rebuilt from the July sources) the wire looks the same; there HikariCP issues the
-rollback on return.
+rollback on return. That capture is not in the repository, so this sentence cannot be checked from it.
 
 *quarkus-tuned.* One segment from the client and one to it. Three segments to PostgreSQL, one of
 them a pure ACK, and three from it: `BEGIN` goes as a separate simple query and is answered in its
@@ -460,8 +502,9 @@ guest (6 segments) and 5.3 µs at the database guest (4 segments).
 31.0 µs for the database guest, 8.5 µs for the load-generator guest. Per segment that is about
 4.0 µs at the SUT guest (8 segments) and 5.2 µs at the database guest (6 segments).
 
-In each server's own figures the host's cost follows the number of segments, and a segment without
-data costs the host as much as one with data. The change inside the database and load-generator
+In each server's own figures the average cost per segment is about 4 µs at the SUT guest and 5 µs at the
+database guest. From these averages it can be inferred that a segment without data costs the host about
+as much as one with data; that was not measured separately. The change inside the database and load-generator
 guests was not measured.
 
 **The same rate with the other roles on other hosts.** `exeris-0.13.2` only, SUT guest on `pve3`,
@@ -479,8 +522,9 @@ window passed the rate gate and is latency-valid. Mean (range):
 | Voluntary switches | 2.00 (1.70–2.08) | 2.14 (2.00–2.26) |
 | Arrival pattern: dispersion per 1 ms (not per request) | 6.4 (2.0–8.3) | 5.6 (2.4–10.9) |
 
-- **No difference in CPU per request is shown.** The ranges overlap and the means differ by 2.3 %,
-  with the generator's pattern varying between starts as in §4.
+- **The means differ by 2.3 µs (2.4 %) in favour of the LAN, and this is not interpreted.** The ranges
+  overlap; an exact permutation test over the ten starts gives p of about 0.03. The generator's arrival
+  pattern was not controlled and varied between starts as in §4, which alone can move the figure by more.
 - **The clock of the SUT's cores was not recorded** in these runs, so it is not known whether the two
   layouts ran at the same one. The host's vhost time was not recorded either.
 - **The 11 % of §3.1 is a saturation figure** and does not carry over to this rate.
@@ -528,7 +572,7 @@ request), so the shares are from a sample.
 |---|---:|
 | `ForkJoinPool.runWorker` → `Unsafe.unpark` (a worker that took a task wakes another) | 53 % |
 | `Poller.subPollerLoop` → `VirtualThread.unpark` → `ForkJoinPool.signalWork` | 41 % |
-| `VirtualThread.afterYield` → `ForkJoinPool.execute` → `signalWork` | 4 % |
+| `VirtualThread.afterYield` → `ForkJoinPool.execute` → `signalWork` | 6 % |
 
 `MasterPoller` → carrier is `Poller.pollerLoop` → `VirtualThread.unpark` in every sample: it wakes
 the sub-poller's virtual thread, which then unparks the blocked thread. The reactor → carrier
@@ -546,23 +590,45 @@ arrivals at 20,000 requests/s. These ran with Exeris's default 30 s idle timeout
 | System calls | 22.8 / 22.7 | 19.1 / 19.0 |
 | Voluntary switches | 4.79 / 4.68 | 4.91 / 4.89 |
 
-The hand-off moves and does not disappear: `Read-Poller` → carrier 1.41–1.46 per request in place
-of `MasterPoller` → carrier 1.15–1.18, and carrier → carrier falls from 1.07 to 0.73–0.77. The
+The hand-off moves and does not disappear: `Read-Poller` → carrier 1.41–1.47 per request in place
+of `MasterPoller` → carrier 1.12–1.18, and carrier → carrier falls from 1.07–1.13 to 0.71–0.77. The
 saving is 3.7 system calls per request, because the sub-poller no longer registers with the master
 poller.
 
-At saturation the sign reverses. Arm H on `pve3`, three guests, four campaigns in the same order,
+At saturation on the light contract the sign of the CPU difference reverses. Arm H on `pve3`, three guests, four campaigns in the same order,
 n = 6 per mode and contract:
 
 | Contract | Measure | default | mode 1 | Difference |
 |---|---|---:|---:|---:|
 | light | requests/s | 43,468 (42,988–44,081) | 40,726 (40,355–41,073) | −6.3 % |
 | light | CPU per request | 90.8 µs (89.5–91.8) | 96.4 µs (95.5–97.3) | +6.2 % |
+| light | p50, ms | 2.51 (2.47–2.53) | 3.10 (3.07–3.13) | +24 % |
+| light | p90, ms (back-filled) | 9.23 (9.05–9.38) | 3.52 (3.50–3.54) | −62 % |
+| light | p99, ms (back-filled) | 21.3 (20.7–21.8) | 5.84 (5.61–6.43) | −73 % |
+| light | max, ms | 83 (73–95) | 35 (21–71) | −58 % |
 | heavy | requests/s | 10,774 (10,670–10,907) | 10,728 (10,668–10,788) | −0.4 % |
 | heavy | CPU per request | 303.8 µs (301.1–305.9) | 299.8 µs (296.9–303.7) | −1.3 % |
+| heavy | p50, ms | 11.4 (11.2–11.4) | 11.5 (11.4–11.6) | +1 % |
+| heavy | p90, ms | 15.2 (15.0–15.4) | 15.4 (15.3–15.5) | +2 % |
+| heavy | p99, ms | 18.6 (18.3–18.7) | 18.5 (18.3–18.8) | 0 % |
+| heavy | max, ms | 147 (95–186) | 105 (89–114) | −29 % |
 
-The light ranges do not touch. The heavy differences are inside the spread between two campaigns of
-the same mode. At saturation on three guests the light contract makes 0.017 `futex` calls per
+The light ranges do not touch on any measure; for the maximum they come close (71 against 73 ms).
+On light, mode 1 is a trade: about 6 % less throughput and a higher p50 for a much shorter tail.
+
+**How to read the latency rows.** `wrk` back-fills samples after slow responses (§3.1), which inflates p90
+and p99 of the default mode. Its reported mean shows how much: 3.92 ms against the 2.94 ms that 128
+connections and the throughput imply, but 3.15 against 3.14 ms in mode 1, where hardly any response is
+slow enough to trigger it. The size of the p90 and p99 differences is therefore overstated. Their
+direction is not an artefact: the back-fill itself needs slow responses, and the maximum is a real
+response. These are closed-loop figures at saturation, not latency at a service load.
+
+**Heavy contract.** Throughput differs by less than two campaigns of the same mode do. CPU per request is
+lower in both mode 1 campaigns (299.4 and 300.2 µs) than in both default ones (302.2 and 305.3 µs), and
+the difference of 3.9 µs is larger than the 3.1 µs between the two default campaigns. With two campaigns
+per mode that is suggestive only.
+
+At saturation on three guests the light contract makes 0.017 `futex` calls per
 request in the default mode: the carriers do not sleep there at all.
 
 ### 6.4 Wake-ups that find no work
@@ -573,10 +639,10 @@ makes none counts as empty, so these are upper bounds.
 
 | Who asked for the carrier to be woken | Wake-ups per request | Of these without work |
 |---|---:|---:|
-| `Poller.pollerLoop` (`MasterPoller`) | 0.72–0.74 | 0.067–0.071 |
-| `NativeTcpCarrier.readIngress` | 0.29–0.30 | 0.043–0.045 |
-| `Poller.subPollerLoop` | 0.20–0.22 | 0.051–0.052 |
-| `ForkJoinPool.runWorker` (propagation) | 0.20–0.22 | 0.022–0.024 |
+| `Poller.pollerLoop` (`MasterPoller`) | 0.71–0.76 | 0.064–0.072 |
+| Reactor: `NativeTcpCarrier.readIngress` or `NativeTcpReactor.dispatchSelectedKey` | 0.28–0.30 | 0.043–0.048 |
+| `Poller.subPollerLoop` | 0.18–0.26 | 0.050–0.057 |
+| `ForkJoinPool.runWorker` (propagation) | 0.19–0.22 | 0.020–0.024 |
 | All carriers | 1.46–1.51 | 0.196–0.204 (about 13.5 %) |
 
 **The two methods disagree on the absolute number** of carrier wake-ups per request: about 2.6 from
@@ -588,24 +654,31 @@ work; the cost of a lone request lies in the number of hand-offs, not in wasted 
 
 ## 7. Warm-up at a fixed rate
 
-**Status: diagnostic, one run each.**
+**Status: diagnostic.** Four 20-minute runs at 20,000 requests/s (`wrk2`), two of them with JFR.
 
-- A 20-minute run at 20,000 requests/s (`wrk2`): user time per request fell from about 25.7 to
+- `20261230-long`: user time per request fell from about 25.7 to
   about 23.4 µs over seven minutes while system time stayed at about 54.8 µs. The fall came in
   steps on single threads: two of the four `ForkJoinPool` workers went from 6.2 to 5.2 µs, one
   after about five minutes and one after about seven.
-- A second run with JFR (2,835 compilations, 411 deoptimisations, one minute of warm-up before the
+- `20261230-long-expensive`: user time per request fell from about 26.8 to about 24.7 µs over the first
+  three and a half minutes and was flat after that.
+- `20261230-long-jfr`, with JFR: from about 30.6 to about 28.1 µs over four and a half minutes.
+- `20261231-long-jfr`, with JFR (2,835 compilations, 411 deoptimisations, one minute of warm-up before the
   first sample): user time fell from 30.1 to about 26.5 µs over the first 240 s and was flat after
-  that. No C2 compilation of a request-path method happened under load. The only deoptimisations in
-  that period were three of `ForkJoinPool.runWorker` (`unstable_if`), at 47.6 s, 150.5 s and
-  227.9 s, each coinciding with a step (30.4 → 29.5, 29.3 → 28.1, 27.9 → 26.1 µs). A fourth
-  happened during warm-up: four in all, as many as there are workers.
+  that. During the fall C2 compiled only small or rarely used methods, such as `Parser.parseJdbcSql` at
+  19 s; methods of the request path were compiled later (`PGStream.send` at 353 s, the socket write path
+  at 827 s) without a step. The only deoptimisations in
+  that period were three of `ForkJoinPool.runWorker` (`unstable_if`), at 47.5 s, 150.5 s and
+  227.8 s, each coinciding with a step (30.4 → 29.5, 29.3 → 28.1, 27.9 → 26.1 µs). A fourth
+  happened during warm-up: four in all, as many as there are workers. The timestamps are in
+  `20270102-report-extract/deoptimisations.csv` and `c2-compilations.csv`.
 
 **Hypothesis:** each worker leaves, in turn, the version of the `runWorker` loop compiled at
 start-up. This is a coincidence in time in one run.
 
-At saturation the effect is not visible: in arm H on `pve3` the first and last thirds of the window
-differ by 0.4 µs of user time on light.
+At saturation the effect is not visible: in arm H on `pve3` the first third of the
+window costs 0.4 µs more user time than the last on light in the endurance run, and −0.2 to +0.9 µs more
+in the means of the later bridge campaigns.
 
 ---
 
@@ -621,15 +694,16 @@ differ by 0.4 µs of user time on light.
 | Thresholds from the noise floor: rate error 0.05 % for even starts; deviation 8 ms, interim; blocked time 1 ms per second | Calibration runs `20270101-floor-*`; the deviation figure depends on a single packet and should become a percentile |
 | The clock of the SUT's cores is recorded per window | With boost on, a microsecond of CPU time is not a constant unit between layouts (§3.1) |
 | Orchestrator on the load-generator guest | Two endurance runs that differ only in this: 91.1 against 90.1 µs, inside the noise |
-| Helper threads of each guest moved off the vCPUs' host CPUs | Steal reached 14 % under small-packet load before this |
+| Helper threads of each guest moved off the vCPUs' host CPUs | Steal on the SUT guest was 15–16 % (heavy) and 21–22 % (light) in the debug trials before this and at most 0.24 % after (`20270102-report-extract/steal-before-and-after-thread-layout.csv`). The 14 % first quoted for a small-packet test has no record in the repository |
 | Redaction of network and machine identifiers with a manifest and a post-redaction checksum file | The `results/raw` contract |
 
 **The threshold change is after the fact and is recorded as such.** `gate-re-evaluation.csv` gives
-every window under the earlier single gate and under the split one. Under the split gate no window
+186 windows of 17 runs under the earlier single gate and under the split one; `20261231-gc-zgc` and the
+20,000 requests/s runs of §5.1 are not in it. Under the split gate no window
 fails on CPU cost, in any run, for either server. Latency is invalid in:
 
 - all sixteen Hyperfoil windows of `quarkus-tuned` at 20,000 requests/s and three of its sixteen at
-  12,000;
+  12,000 (`20261231-idle-patterns-12000`), and one of its six at 16,000 (`20261231-idle-rate-16000`);
 - every Hyperfoil window of `exeris-0.13.2` in the early runs `20261231-bridge`, `20261231-hf8` and
   `20261231-gc-xmn` (blocked time up to 58.7 ms per second; these predate ZGC for the generator and
   the common idle timeout);
@@ -658,7 +732,9 @@ claim.
    July JAR was rebuilt from source for the wire capture, so it is not the binary that ran then.
 3. **Any fixed-rate result driven by `wrk2` that did not record the arrival pattern.** At
    20,000 requests/s the pattern alone moved Exeris's CPU per request by about 30 % between patterns
-   and by 9 % between starts of the same `wrk2` configuration. Differences of a few per cent between
+   and by 9–15 % between starts of the same `wrk2` configuration (four threads, 128 connections: 9.0 % in
+   `20261230-reconnect`, 9.5 % in `20261231-patterns`, 12.3 % in `20261230-starts8`, 12.9 % in
+   `20261230-place8`, 15.2 % in `20261231-arrivals`). Differences of a few per cent between
    arms in such campaigns cannot be separated from the generator's start without repeats over
    several generator starts.
 4. **Every earlier per-PostgreSQL rollback count for the Exeris arm.** A read through `query()`
@@ -681,6 +757,7 @@ claim.
 | "Loopback accounting moves softirq between roles." | The softirq share per role is the same in both clusters (§4.2). |
 | "A smaller heap explains the higher user time in the 4 GB guest." | Four controlled runs show no effect (§3). |
 | "Poller mode 1 removes one hand-off per request." | The hand-off moves; the gain is in system calls, and the sign reverses at saturation (§6.3). |
+| "Poller mode 1 is not worth using." | At saturation on light it trades about 6 % of throughput for a much shorter tail (§6.3). |
 | "`ForkJoinPool` propagation wakes a second carrier for nothing about 0.75 times per request." | About 0.02 per request, as an upper bound (§6.4). |
 | "The first fixed-rate figures (20,000 requests/s under `wrk2`) give each server's cost at that rate." | They give it for one arrival pattern among several; §4.4 shows how far each server's figure moves with the pattern. |
 | "The neighbours on the host cost the server about 10 %." | Loading the neighbours reproduces 3.9 of 8.6 µs, through the clock; the rest is unattributed (§3.1). |
@@ -743,17 +820,59 @@ recorded in the text when it was written.
 | §6 | `20261231-stacks-default`, `20261231-stacks-mode1`, `20261231-poller-1-default` … `-4-default`, `20261231-empty-wakes`, `20270101-empty-wakes-2`; saturation: `results/raw/kernel-version-axis/lab-pve-vm-amd64/20261231-pm-1-default` … `-pm-4-default` |
 | §7 | `20261230-long`, `20261230-long-jfr`, `20261231-long-jfr` |
 | §8 | `20270101-floor-12000`, `20270101-floor-20000`, `gate-re-evaluation.csv`, `20261231-gc-xmn`, `20261231-gc-zgc` |
+| §2.1, §3, §7, §8 | `20270102-report-extract`: tables derived from raw files that are not in the repository |
 
 **Script commit that produced each run added with this report**
 
 | Runs | Commit of `exeris-benchmarks` |
 |---|---|
 | `20270101-bridge-H`, `20270101-lan-H` | `7ca17521` |
-| `20270101-bridge-r20000-1`, `-2`, `20270101-lan-r20000` | `2a0ac39f` (#51) |
+| `20270101-bridge-r20000-1`, `-2`, `20270101-lan-r20000` | `2a0ac39f`, squashed into `2e3f0df4` (#51) |
 | `lan-sut-cost/20270101-why-2` | its own `why2.sh`, stored beside the results, on a checkout of `2a0ac39f` |
 | `20261230-armH-loopback` | `5b25d7bf` |
 | `20261230-heap-control`, `20261230-three-r20000` | `a3202d6c` |
 | `20261230-three-more` | `753bd123` |
 
-The last three are commits of the working branch that was squashed into `ca9cb531` (#45) and are not
-in the public history.
+The last three are commits of the working branch that was squashed into `ca9cb531` (#45). Neither they
+nor `2a0ac39f` are in the history of `main`.
+
+---
+
+## 14. Revisions
+
+**2 January 2027.** The figures were re-derived from the raw artefacts. Statements that changed:
+
+| Section | Before | Now |
+|---|---|---|
+| §1.1, §2.1 | The change from 0.11.0 to 0.13.2 on light is "between roughly 1 % and 4 %". | From about 1 % (sum of the steps) to 5 % (upper bound of the direct leg). |
+| §2.1 | "0.13.2 is no cheaper than 0.12.0." | 0.13.2 is not distinguishable from 0.12.0; the interval does not exclude that it is cheaper. |
+| §1.5 | "With the same Exeris process" the figure ranged from 64 to 107 µs. | Same build, separate processes, generators and settings. Widest range inside one process: 63.6–76.0 µs. |
+| §1.5, §9.3 | The figure changed between `wrk2` starts "by up to 9 %" / "by 9 %". | By 9–15 % with four threads and 128 connections; 20 % with two threads. |
+| §1.7, §6.3 | Poller mode 1 "is not a free improvement"; throughput and CPU only. | A trade: about 6 % less throughput, much shorter tail. p50, p90, p99 and maximum added, with the `wrk` back-fill caveat. |
+| §6.3 | Hand-offs: 1.41–1.46, 1.15–1.18, and from 1.07 to 0.73–0.77 per request. | Ranges over all eight windows per mode: 1.41–1.47, 1.12–1.18, and from 1.07–1.13 to 0.71–0.77. |
+| §6.3 | "At saturation the sign reverses." | It reverses for CPU on the light contract. |
+| §6.3 | "The heavy differences are inside the spread between two campaigns of the same mode." | True for throughput. CPU per request is lower in both mode 1 campaigns; suggestive only. |
+| §1.8, §7 | Warm-up takes "four to seven minutes"; "one run each", two runs described. | Three and a half to seven minutes; four runs described. |
+| §7 | "No C2 compilation of a request-path method happened under load." | Some did, after the fall in user time and without a step. |
+| §7 | Deoptimisations at 47.6, 150.5 and 227.9 s. | 47.5, 150.5 and 227.8 s, with the extract. |
+| §7 | First and last thirds differ by 0.4 µs at saturation. | 0.4 µs in one run; −0.2 to +0.9 µs in campaign means. |
+| §2.3 | `LruCache.borrow` in 0.11.0: 0.20 / 0.27. | 0.19 / 0.19. |
+| §3 | User/system split taken from `resource-samples.csv` beside each run. | For the runs on `pve3` that file is not in the repository; the split is in the extract. Values unchanged. |
+| §3.1 | SUT guest busy 99.6 % on the bridge. | 99.7 %. |
+| §3.1 | Mean response time given as 128 over throughput only. | Kept; added why `wrk`'s own mean, p90 and p99 are higher. |
+| §3.1 | Cycle rate "about 3.5 % lower" on the bridge and with loaded neighbours. | 4.3 % and 5.2 % lower. |
+| §4.3 | "The order holds throughout: the burstier the arrivals, … the cheaper the request." | A tendency, not a rule. |
+| §4.3 | Two threads: 3 of 8 windows bursty (`futex` 0.63–1.50 / 1.78–1.87, dispersion 19–65 / 3–10). | 4 of 8 (0.63–1.78 / 1.79–1.87, 10–65 / 3.3–6.6). |
+| §4.3 | From one to eight threads, 16 µs more system time. | 17 µs. |
+| §4.4 | Under Hyperfoil the start-to-start spread is "below 1 %", under `wrk2` 9 %. | Table of spreads inside one process and across two, at both rates. For Exeris at 20,000: 0.4–0.7 % inside, 1.8 % (even) and 1.4 % (random) across. |
+| §4.4 | User/system split with even arrivals given without a caveat. | Marked as not interpretable, with the whole-guest CPU, at 12,000 and as a precaution at 20,000. Process totals unchanged. |
+| §5 | Wire capture on 0.10.1 stated without a source. | Stated that the capture is not in the repository. |
+| §5.1 | "A segment without data costs the host as much as one with data." | An inference from averages per segment. |
+| §5.1 | "No difference in CPU per request is shown" between bridge and LAN at 20,000 requests/s. | 2.3 µs in favour of the LAN, p about 0.03, arrival pattern uncontrolled, not interpreted. |
+| §6.2 | `VirtualThread.afterYield` share 4 %. | 6 %. |
+| §6.4 | Ranges by cause from three windows; `subPollerLoop` 0.20–0.22. | Ranges over all nine windows; `subPollerLoop` 0.18–0.26. The reactor row names both frames. |
+| §8 | "Steal reached 14 % under small-packet load." | No record of that test; recorded debug trials show 15–16 % (heavy) and 21–22 % (light) before the change. |
+| §8 | `gate-re-evaluation.csv` "gives every window"; list of latency-invalid windows. | 186 windows of 17 runs, two exceptions named. One `quarkus-tuned` window at 16,000 requests/s added to the list. |
+| §10 | — | Added: "Poller mode 1 is not worth using." |
+| §13 | `2a0ac39f` given as #51; only three commits said to be outside the public history. | #51 is `2e3f0df4` on `main`; `2a0ac39f` is a commit squashed into it and not in the history of `main`. |
+| Provenance | Most figures transcribed from run summaries and not re-derived. | States what was re-derived on 2 January 2027 and what could not be. |

@@ -1,0 +1,15 @@
+seconds_from_first_sample,method,reason,action,bci
+-43.7,java.util.concurrent.ForkJoinPool.runWorker,unstable_if,reinterpret,255
+47.5,java.util.concurrent.ForkJoinPool.runWorker,unstable_if,reinterpret,255
+150.5,java.util.concurrent.ForkJoinPool.runWorker,unstable_if,reinterpret,255
+227.8,java.util.concurrent.ForkJoinPool.runWorker,unstable_if,reinterpret,255
+727.3,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,93
+727.4,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,93
+727.7,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,93
+727.9,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,93
+737.3,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,112
+737.7,java.util.concurrent.ScheduledThreadPoolExecutor$DelayedWorkQueue.siftDown,array_check,maybe_recompile,112
+827.3,java.util.concurrent.TimeUnit.toMillis,unstable_if,reinterpret,10
+827.3,java.nio.ByteBuffer.putArray,unstable_if,reinterpret,9
+827.3,org.postgresql.util.internal.PgBufferedOutputStream.flushBuffer,unstable_if,reinterpret,4
+827.3,java.util.concurrent.locks.AbstractQueuedSynchronizer.tryInitializeHead,unstable_if,reinterpret,8

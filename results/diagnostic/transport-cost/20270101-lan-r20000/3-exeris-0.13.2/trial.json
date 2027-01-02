@@ -1,0 +1,20 @@
+{
+  "server": "exeris-0.13.2",
+  "generator": "wrk2",
+  "trial": 3,
+  "endpoint": "GET /api/v1/user?id=1",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "three-host-lan-1g",
+  "workload_contract": "fixed_contract_lab_lan1g_h1_single_read_v1",
+  "driver_threads": 4,
+  "client_connections_requested": 128,
+  "guest_cpus": {
+    "sut": "0-3",
+    "db": "0-7",
+    "loadgen": "0-7"
+  },
+  "body_sha256": "7fdbd212789a58e13362de071dd5b7576f5971f55300d6aae265c29f37b227e0",
+  "jar_sha256": "94fa2d9508fd1bbcdc6fd25827a7f03a9f27027e3456cc40bc06901a73eb14e6",
+  "command_line": "/opt/jdk25/bin/java --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED --enable-native-access=ALL-UNNAMED -jar targets/_staging/exeris-community-app-k0.13.2-r25.jar ",
+  "warmup_errors": ""
+}

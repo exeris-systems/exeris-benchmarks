@@ -1,0 +1,153 @@
+{
+  "status": "measured",
+  "window_us": [
+    1798820688348662,
+    1798821588665907
+  ],
+  "requests": 43095453,
+  "note": "read from /proc before and after the window; threads that ended inside it are not counted",
+  "voluntary_per_request": 0.529,
+  "nonvoluntary_per_request": 0.4754,
+  "migrations_per_request": 0.0015,
+  "cpus_allowed": [
+    "0-3"
+  ],
+  "threads": [
+    {
+      "tid": 1283801,
+      "name": "GC Thread#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283804,
+      "name": "G1 Refine#0",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0006,
+      "nonvoluntary_per_request": 0.0001,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283805,
+      "name": "G1 Service",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0003,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283809,
+      "name": "VM Thread",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0009,
+      "nonvoluntary_per_request": 0.0004,
+      "migrations_per_request": 0.0001
+    },
+    {
+      "tid": 1283824,
+      "name": "GC Thread#1",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283825,
+      "name": "GC Thread#2",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283826,
+      "name": "GC Thread#3",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0008,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283829,
+      "name": "exeris-communit",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0001,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283831,
+      "name": "exeris/jfr-comm",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283832,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1715,
+      "nonvoluntary_per_request": 0.0012,
+      "migrations_per_request": 0.0004
+    },
+    {
+      "tid": 1283833,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1714,
+      "nonvoluntary_per_request": 0.0012,
+      "migrations_per_request": 0.0004
+    },
+    {
+      "tid": 1283834,
+      "name": "carrier/native-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.1715,
+      "nonvoluntary_per_request": 0.0012,
+      "migrations_per_request": 0.0004
+    },
+    {
+      "tid": 1283837,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.1171,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283918,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.1175,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283919,
+      "name": "MasterPoller",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0073,
+      "nonvoluntary_per_request": 0.0,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283920,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.1196,
+      "migrations_per_request": 0.0
+    },
+    {
+      "tid": 1283921,
+      "name": "ForkJoinPool-1-",
+      "cpus_allowed": "0-3",
+      "voluntary_per_request": 0.0004,
+      "nonvoluntary_per_request": 0.117,
+      "migrations_per_request": 0.0
+    }
+  ]
+}

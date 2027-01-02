@@ -1,0 +1,18 @@
+Kernel-version axis boot verification
+database: jdbc:postgresql://exb-lan-db.redacted:5432/benchmark_db?preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false as benchmark
+logs:     /tmp/bench-role.UxgAC1/trial/boot-logs/
+
+=== arm H  exeris-k0132-j25  (eu.exeris:0.13.2, JDK 25, preview flag=no, app release 25)
+  PASS  health 200 after 2s (pid 1283361)
+  PASS  running jar matches targets/_staging/exeris-community-app-k0.13.2-r25.jar
+  PASS  preview flag on the running process = no, as declared
+  PASS  JVM binary resolves inside JDK25_HOME
+  PASS  JDK feature release 25 confirmed (openjdk version "25.0.4" 2026-07-21 LTS)
+  PASS  light contract /api/v1/user?id=1 -> 200, 30 bytes
+  PASS  aggregate contract /api/v1/users -> 200, 9105 bytes
+  PASS  absent row /api/v1/user?id=999999 -> 404, so the light contract really is reading the row
+  -> arm H (exeris-k0132-j25) VERIFIED
+
+============================================================
+boot verification: 1 passed, 0 failed
+every arm verified - the axis is cleared for a campaign

@@ -1,0 +1,62 @@
+{
+  "pve3": {
+    "kind": "guest-cpu-parity",
+    "kernel": "6.8.0-163-generic",
+    "cpu_model": "AMD Ryzen 9 5950X 16-Core Processor",
+    "guest_cpus": "0-3",
+    "openssl": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+    "steal_pct": 0.05,
+    "results": {
+      "sha256/one_cpu": {
+        "median_mb_s": 2388.4,
+        "min": 2378.7,
+        "max": 2398.5
+      },
+      "sha256/all_cpus": {
+        "median_mb_s": 8678.0,
+        "min": 8655.1,
+        "max": 8684.9
+      },
+      "aes-256-gcm/one_cpu": {
+        "median_mb_s": 5824.0,
+        "min": 5814.5,
+        "max": 5843.7
+      },
+      "aes-256-gcm/all_cpus": {
+        "median_mb_s": 11257.7,
+        "min": 11248.4,
+        "max": 11275.2
+      }
+    }
+  },
+  "pve2": {
+    "kind": "guest-cpu-parity",
+    "kernel": "6.8.0-155-generic",
+    "cpu_model": "AMD Ryzen 9 5950X 16-Core Processor",
+    "guest_cpus": "0-3",
+    "openssl": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+    "steal_pct": 0.079,
+    "results": {
+      "sha256/one_cpu": {
+        "median_mb_s": 2333.1,
+        "min": 2325.5,
+        "max": 2341.2
+      },
+      "sha256/all_cpus": {
+        "median_mb_s": 8654.8,
+        "min": 8645.2,
+        "max": 8660.1
+      },
+      "aes-256-gcm/one_cpu": {
+        "median_mb_s": 5741.1,
+        "min": 5736.9,
+        "max": 5748.4
+      },
+      "aes-256-gcm/all_cpus": {
+        "median_mb_s": 11274.4,
+        "min": 11242.1,
+        "max": 11300.9
+      }
+    }
+  }
+}

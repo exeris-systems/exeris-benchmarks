@@ -49,6 +49,7 @@ LAYOUT="${PVE_THREAD_LAYOUT:-7801|exb-sut${SFX}|sut|4|2,3,18,19|4,20
 7802|exb-db${SFX}|db|8|8-11,24-27|5,21
 7803|exb-loadgen${SFX}|loadgen|8|12-15,28-31|6,22}"
 RUN_DIR="${PVE_RUN_DIR:-/var/run/qemu-server}"
+CPU_DIR="${PVE_CPU_DIR:-/sys/devices/system/cpu}"
 # The cpu-time loop keeps itself off every CPU named above.
 SAMPLER_CPUS="${PVE_SAMPLER_CPUS:-0,16}"
 
@@ -185,15 +186,24 @@ show_ps() {
 
 # One line per guest and second: sample <epoch us> <vmid> <role> <vhost ticks> <vhost threads>
 # <other helper ticks> <vcpu ticks> <ok|DIFFERS>. Ticks are utime+stime since the thread started.
+# Before them, once: "# layout <vmid> <role> <CPUs of vCPU 0,1,...>". After them, every second, for the host:
+#   clock <epoch us> <cpu>:<kHz> ...    scaling_cur_freq, each value with the number of its CPU
+#   host <epoch us> <ticks ...>         the "cpu" line of /proc/stat
+# The order in which the shell lists cpu1, cpu10, cpu2 depends on the locale, so the number is written out.
 cpu_time() {
   local vmid name role vcpus vcpu_set helper_set pid dir line now state want
-  local -a fields
+  local -a fields freq_files=()
   local -A ticks pid_of
+  local freq
   taskset -cp "$SAMPLER_CPUS" $$ >/dev/null
   while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
     pid_of[$vmid]="$(guest_pid "$vmid" "$name")" || die "guest ${name} (${vmid}) is not running"
   done <<<"$LAYOUT"
   echo "# host-virtio-cpu v1 clk_tck=$(getconf CLK_TCK) host=$(uname -n)"
+  while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
+    echo "# layout $vmid $role $(expand "${vcpu_set#=}")"
+  done <<<"$LAYOUT"
+  for dir in "$CPU_DIR"/cpu[0-9]*; do [[ ! -r "$dir/cpufreq/scaling_cur_freq" ]] || freq_files+=("$dir"); done
   while :; do
     while IFS='|' read -r vmid name role vcpus vcpu_set helper_set; do
       pid="${pid_of[$vmid]}"; ticks=([vcpu]=0 [vhost]=0 [other]=0 [n]=0); state=ok
@@ -211,6 +221,14 @@ cpu_time() {
       done
       echo "sample $now $vmid $role ${ticks[vhost]} ${ticks[n]} ${ticks[other]} ${ticks[vcpu]} $state"
     done <<<"$LAYOUT"
+    line=""
+    for dir in ${freq_files[@]+"${freq_files[@]}"}; do
+      IFS= read -r freq 2>/dev/null < "$dir/cpufreq/scaling_cur_freq" || continue
+      line+=" ${dir##*/cpu}:$freq"
+    done
+    [[ -z "$line" ]] || echo "clock ${EPOCHREALTIME//[!0-9]/}$line"
+    read -r _ line < /proc/stat
+    echo "host ${EPOCHREALTIME//[!0-9]/} $line"
     sleep 1
   done
 }

@@ -44,6 +44,15 @@ v "500000 1 sut 100 4 0 0 ok" "1500000 1 sut 110 4 0 0 ok" "3500000 1 sut 120 4 
 $C vhost "$T" "$T/vhost"           # from 105 to 160 ticks
 jq -e '.host_vhost_us_per_request == {sut: 550}' "$d/diagnostic.json" >/dev/null || fail "vhost time"
 grep -q "vhost threads of the sut guest, us | 550" "$T/DIAGNOSTIC.md" || fail "the summary lacks the vhost time"
+jq -e '.sut_clock.status == "not_recorded"' "$d/diagnostic.json" >/dev/null || fail "a clock without clock lines"
+# The single guest: guest CPUs 0-1 are the target's, on host CPUs 10 and 1.
+{ sed 's/ sut / all /' "$T/vhost"; echo "# layout 1 all 10,1,2"
+  for t in 500000 1500000 3500000 6000000 8500000 10500000 11500000; do echo "clock $t 1:3000000 10:4000000 2:9000000"; echo "host $t 0 0 0 0 0 0 $((t / 50000)) 0 0 0"; done; } > "$T/clocked"
+$C vhost "$T" "$T/clocked" > "$T/out"; grep -q "NOT RECORDED" "$T/out" && fail "clock not read: $(cat "$T/out")"
+jq -e '.sut_clock.mean_mhz == 3500 and .sut_clock.per_cpu_mean_mhz == {"10": 4000, "1": 3000} and .host_interrupts.all.softirq_us_per_request == 2000' \
+  "$d/diagnostic.json" >/dev/null || fail "clock of a window: $(jq -c '[.sut_clock, .host_interrupts]' "$d/diagnostic.json")"
+grep -q "host cores, MHz (not per request) | 3500" "$T/DIAGNOSTIC.md" || fail "the summary lacks the clock"
+[[ "$(head -1 "$T/series/series.csv")" == *,sut_clock_mhz && "$(sed -n 2p "$T/series/series.csv")" == *,3500.0* ]] || fail "the series lacks the clock"
 sed 's/ 4 0 0 ok$/ 3 0 0 ok/;3s/ 3 0/ 4 0/' "$T/vhost" > "$T/vhost2"
 $C vhost "$T" "$T/vhost2" 2>/dev/null && fail "accepted vhost threads that changed"
 grep -v "11500000" "$T/vhost" > "$T/vhost2"
@@ -100,6 +109,10 @@ bash $S --diagnostic-mode transport-cost --generator other >/dev/null 2>"$T/err"
 bash $S --diagnostic-mode transport-cost --generator wrk2,hyperfoil-random >/dev/null 2>"$T/err" && fail "a list of generators ran without --reconnect"
 bash $S --diagnostic-mode transport-cost --samples 2 --futex-above 1 --servers "exeris-0.13.2 quarkus-tuned" --rounds 2 >/dev/null 2>"$T/err" \
   && fail "--futex-above ran with two servers"
+bash $S --diagnostic-mode transport-cost --topology three-host-lan-1g >/dev/null 2>"$T/err" && fail "--topology ran without separate guests"
+grep -q "needs --db-host and --driver-host" "$T/err" || fail "--topology without separate guests: $(cat "$T/err")"
+bash $S --diagnostic-mode transport-cost --db-host a --driver-host b --topology other >/dev/null 2>"$T/err" && fail "an unknown topology was accepted"
+grep -q -- "--topology is" "$T/err" || fail "an unknown topology: $(cat "$T/err")"
 # Schedule-lag gate: the bursts above stray about 1 ms from an even schedule, and no connection carried no request.
 w="$T/series/samples/001"
 cp "$P/a.json" "$w/arrivals.json"

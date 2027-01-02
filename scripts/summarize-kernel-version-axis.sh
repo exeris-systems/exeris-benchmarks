@@ -384,7 +384,8 @@ def read_trial(trial, result, fallback_target, order):
               .get("share_of_host_cpu_pct"),
               "loadgen_busy_pct": loadgen.get("busy_pct"), "loadgen_max_cpu_pct": loadgen.get("max_cpu_busy_pct"),
               "vhost_us_per_req": ((virtio.get("host_side") or {}).get("sut") or {}).get("vhost_cpu_us_per_request")
-              if virtio.get("status") == "measured" else None}
+              if virtio.get("status") == "measured" else None,
+              "sut_mhz": (virtio.get("sut_clock") or {}).get("mean_mhz")}
     return target_id, entry, sample
 
 # --- request errors per arm: every trial counts, whatever became of its step ------------------------
@@ -550,12 +551,13 @@ def print_exploratory():
             print(f"    {label} max loadgen CPU %, busiest CPU % : {highest(samples, 'loadgen_busy_pct', 1)}, "
                   f"{highest(samples, 'loadgen_max_cpu_pct', 1)}")
             print(f"    {label} host vhost CPU/req us, SUT guest : {level(samples, 'vhost_us_per_req', 1)}")
+            print(f"    {label} clock of the SUT's host cores, MHz : {level(samples, 'sut_mhz', 0)}")
         repeat_lines(cost_of.get((contract, leg_dir), {}))
 
     def repeat_lines(by_target):
         columns = (("rps", "rps", 0), ("p50 us", "p50_us", 0), ("CPU/req", "cpu_us_per_req", 1),
                    ("user", "user_us_per_req", 1), ("system", "system_us_per_req", 1),
-                   ("vhost", "vhost_us_per_req", 1), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1), ("user 1/3", "first_user", 1), ("user 3/3", "last_user", 1),
+                   ("vhost", "vhost_us_per_req", 1), ("SUT MHz", "sut_mhz", 0), ("futex/req", "futex_per_req", 2), ("vol.sw/req", "switches_per_req", 2), ("RSS MB", "rss_mb", 1), ("user 1/3", "first_user", 1), ("user 3/3", "last_user", 1),
                    ("sys 1/3", "first_system", 1), ("sys 3/3", "last_system", 1))
         print("    each repeat (us per request; # = position in the step):")
         print(f"      {'run':<7}{'order':<7}{'#':<3}{'arm':<5}" + "".join(f"{name:>11}" for name, _, _ in columns))
@@ -597,6 +599,7 @@ def print_exploratory():
             print(f"      user        : {level(samples, 'user_us_per_req', 1)}")
             print(f"      system      : {level(samples, 'system_us_per_req', 1)}")
             print(f"    host vhost us : {level(samples, 'vhost_us_per_req', 1)}  (per request, SUT guest)")
+            print(f"    SUT core MHz  : {level(samples, 'sut_mhz', 0)}  (host clock in the window)")
             print(f"    RSS MB        : {level(samples, 'rss_mb', 1)}")
             print(f"    error rate %  : {level(samples, 'error_rate_pct', 4)}")
             print(f"    max steal %   : {highest(samples, 'steal_pct', 3)}")

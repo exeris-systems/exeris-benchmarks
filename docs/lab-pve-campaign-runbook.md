@@ -201,8 +201,16 @@ in the gap are left without this figure:
 ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh >> <name>-host-cpu.txt
 ```
 
+The same log holds the clock of every host CPU, labelled with the CPU's number, and the host's interrupt
+time. **Take it for every run, fixed-rate as well as campaign:** the clock of the SUT's cores depends on
+how busy the rest of the host is, so CPU per request compares work only between windows at equal clocks.
+With the roles on three hosts take one log on each.
+
 After the last copy-off, `scripts/attach-host-virtio-cpu.sh <local campaign dir> <name>-host-cpu.txt`
-writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`. The windows are matched by
+writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`, with the mean clock of the SUT's
+cores in the window as `sut_clock`. For three hosts give `sut=<log> db=<log> loadgen=<log>`. A fixed-rate
+diagnostic takes the same logs with `tools/bench/lib/transport-cost.py vhost <run dir> <log>...`. Both
+print `CLOCK NOT RECORDED` for windows without a clock. The windows are matched by
 clock, so `pve3` must be time-synchronised as well (`timedatectl show -p NTPSynchronized`).
 
 ### Step 1: debug contracts
@@ -397,6 +405,11 @@ rates are lower bounds: NIC offload can count fewer packets than cross the wire.
 
 Report this phase only as a comparison of the two topologies for one workload: the two levels side
 by side, with no delta computed by the harness. The two directories are never summarised together.
+
+**Fixed-rate diagnostic across the roles.** `scripts/run-transport-cost-diagnostic.sh` runs in `exb-sut`
+with `--db-host` and `--driver-host`. Add `--topology three-host-lan-1g` when those guests are on other
+hosts; without it the output is labelled `single-host-vm-bridge`. Point `BENCH_HOST_FACTS_FILE` at the
+facts of the same topology.
 
 ## 7. Single guest over loopback (`single-guest-loopback`)
 

@@ -1,0 +1,16 @@
+# driver: wrk  protocol: h1  transport: loopback-h1  tls: off
+# command: taskset -c 12-19 wrk -t 4 -c 128 -d 900s --script scenarios/entity-read-by-id/wrk.lua --latency http://localhost:9030/api/v1/user?id=1
+
+Running 15m test @ http://localhost:9030/api/v1/user?id=1
+  4 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     2.64ms    2.65ms  72.84ms   85.08%
+    Req/Sec    15.73k   532.29    20.29k    69.44%
+  Latency Distribution
+     50%    1.59ms
+     75%    3.54ms
+     90%    6.46ms
+     99%   11.71ms
+  56346946 requests in 15.00m, 6.56GB read
+Requests/sec:  62606.37
+Transfer/sec:      7.46MB

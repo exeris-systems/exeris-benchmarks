@@ -1,0 +1,95 @@
+{
+  "schema_version": "1",
+  "topology": "single-guest-loopback",
+  "host_window_us": [
+    1798643175259755,
+    1798643295300519
+  ],
+  "guest": {
+    "cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "busy_pct": 56.043,
+    "user_pct": 42.313,
+    "system_pct": 8.726,
+    "softirq_pct": 4.963,
+    "steal_pct": 0.041
+  },
+  "roles": {
+    "sut": {
+      "cpus": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "busy_pct": 72.448,
+      "user_pct": 37.67,
+      "system_pct": 21.607,
+      "softirq_pct": 12.976,
+      "steal_pct": 0.194
+    },
+    "db": {
+      "cpus": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "busy_pct": 99.513,
+      "user_pct": 85.91,
+      "system_pct": 9.07,
+      "softirq_pct": 4.53,
+      "steal_pct": 0.003
+    },
+    "loadgen": {
+      "cpus": [
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "busy_pct": 4.477,
+      "user_pct": 0.712,
+      "system_pct": 2.203,
+      "softirq_pct": 1.556,
+      "steal_pct": 0.005
+    }
+  },
+  "role_sets_overlap": false,
+  "gates": {
+    "guest_steal": {
+      "status": "pass",
+      "steal_pct": 0.041,
+      "max_pct": 0.5
+    }
+  },
+  "note": "softirq work of loopback traffic is charged to the CPU that sends, so it falls in both the sender's and the receiver's set"
+}

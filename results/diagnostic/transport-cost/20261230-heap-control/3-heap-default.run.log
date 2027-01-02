@@ -1,0 +1,220 @@
+[entity-read-by-id] claim_scope=exploratory profile=lab-pve-vm-amd64 driver=wrk transport=network-h1 duration=900s warmup=300s threads=4 connections=128 target_runtime=auto target_build=jvm effective_runtime=community target_app=exeris-k0132-j25 skip_target_build=0 db_pool_min=16 db_pool_max=256 db_conn_timeout_ms=<default> output=results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default
+[entity-read-by-id] roles: topology=single-host-vm-bridge orchestrator=loadgen sut=exb2-sut(exb2-sut) target_url=http://exb2-sut.redacted:9030 db=exb2-db(exb2-db.redacted:5432) loadgen=local commit=a3202d6c5773122a3f8657729bfc3f3cb7a7ca97
+[step 2/9] Starting benchmark DB...
+[step 2/9] Starting benchmark DB on the database host exb2-db (exb2-db.redacted:5432, runtime native)
+NOTICE:  extension "pg_stat_statements" already exists, skipping
+[step 2/9] Waiting for DB to be healthy...
+[step 3/9] Applying seed...
+[seed-apply] Applying v0_clean.sql...
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v0_clean.sql:65: NOTICE:  [v0_clean] Truncated 23 table(s): association_value_entry, cart_items, carts, domain_event_entry, entities, exeris_outbox, exeris_outbox_dlq, exeris_saga_state, friendships, interests, inventory, order_items, orders, product_relationships, products, saga_entry, snapshot_entry, snapshot_event_entry, token_entry, user_interests, user_principals, user_purchase_history, users
+DO
+DO
+[seed-apply] v0_clean.sql — done.
+[seed-apply] Applying v1_core.sql...
+BEGIN
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:14: NOTICE:  relation "users" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:16: NOTICE:  relation "idx_users_username" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:17: NOTICE:  relation "idx_users_email" already exists, skipping
+CREATE INDEX
+INSERT 0 1000
+ setval 
+--------
+   1000
+(1 row)
+
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:40: NOTICE:  relation "interests" already exists, skipping
+CREATE TABLE
+INSERT 0 200
+ setval 
+--------
+    200
+(1 row)
+
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:64: NOTICE:  relation "friendships" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:66: NOTICE:  relation "idx_friendships_user_id" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:67: NOTICE:  relation "idx_friendships_friend_user_id" already exists, skipping
+CREATE INDEX
+INSERT 0 10000
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:84: NOTICE:  relation "user_interests" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:86: NOTICE:  relation "idx_user_interests_user_id" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:87: NOTICE:  relation "idx_user_interests_interest_id" already exists, skipping
+CREATE INDEX
+INSERT 0 10000
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v1_core.sql:105: NOTICE:  relation "entities" already exists, skipping
+CREATE TABLE
+INSERT 0 1000
+COMMIT
+[seed-apply] v1_core.sql — done.
+[seed-apply] Applying v2_shop.sql...
+BEGIN
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:15: NOTICE:  relation "products" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:17: NOTICE:  relation "idx_products_category" already exists, skipping
+CREATE INDEX
+INSERT 0 500
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:46: NOTICE:  relation "inventory" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:48: NOTICE:  relation "idx_inventory_available" already exists, skipping
+CREATE INDEX
+INSERT 0 500
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:64: NOTICE:  relation "product_relationships" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:66: NOTICE:  relation "idx_product_relationships_source" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:67: NOTICE:  relation "idx_product_relationships_target" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:68: NOTICE:  relation "idx_product_relationships_score" already exists, skipping
+CREATE INDEX
+INSERT 0 1166
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:91: NOTICE:  relation "user_purchase_history" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:93: NOTICE:  relation "idx_user_purchase_history_user" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:94: NOTICE:  relation "idx_user_purchase_history_product" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:95: NOTICE:  relation "idx_user_purchase_history_date" already exists, skipping
+CREATE INDEX
+INSERT 0 2000
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:123: NOTICE:  relation "carts" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:125: NOTICE:  relation "idx_carts_user" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:126: NOTICE:  relation "idx_carts_user_status" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:137: NOTICE:  relation "cart_items" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:139: NOTICE:  relation "idx_cart_items_cart" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:140: NOTICE:  relation "idx_cart_items_product" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:146: NOTICE:  relation "user_principals" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:148: NOTICE:  relation "idx_user_principals_user_id" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:157: NOTICE:  relation "orders" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:159: NOTICE:  relation "idx_orders_user" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:160: NOTICE:  relation "idx_orders_status" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:161: NOTICE:  relation "idx_orders_saga" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:170: NOTICE:  relation "order_items" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:172: NOTICE:  relation "idx_order_items_order" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v2_shop.sql:173: NOTICE:  relation "idx_order_items_product" already exists, skipping
+CREATE INDEX
+COMMIT
+[seed-apply] v2_shop.sql — done.
+[seed-apply] Applying v3_outbox_axon.sql...
+BEGIN
+DO
+DO
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:48: NOTICE:  relation "exeris_outbox" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:52: NOTICE:  relation "idx_exeris_outbox_pending" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:55: NOTICE:  relation "idx_exeris_outbox_aggregate" already exists, skipping
+CREATE INDEX
+DO
+DO
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:95: NOTICE:  relation "exeris_outbox_dlq" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:97: NOTICE:  relation "idx_exeris_outbox_dlq_stream" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:114: NOTICE:  relation "domain_event_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:116: NOTICE:  relation "idx_domain_event_entry_agg" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:122: NOTICE:  relation "domain_event_entry_seq" already exists, skipping
+CREATE SEQUENCE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:136: NOTICE:  relation "snapshot_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:155: NOTICE:  relation "snapshot_event_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:165: NOTICE:  relation "token_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:190: NOTICE:  relation "saga_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:199: NOTICE:  relation "association_value_entry" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:201: NOTICE:  relation "association_value_entry_seq" already exists, skipping
+CREATE SEQUENCE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:204: NOTICE:  relation "idx_ave_type_key_value" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v3_outbox_axon.sql:206: NOTICE:  relation "idx_ave_saga_id_type" already exists, skipping
+CREATE INDEX
+COMMIT
+DO
+DO
+[seed-apply] v3_outbox_axon.sql — done.
+[seed-apply] Applying v5_flow_saga_state.sql...
+BEGIN
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v5_flow_saga_state.sql:31: NOTICE:  relation "exeris_saga_state" already exists, skipping
+CREATE TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v5_flow_saga_state.sql:34: NOTICE:  relation "idx_exeris_saga_state_parked" already exists, skipping
+CREATE INDEX
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v5_flow_saga_state.sql:62: NOTICE:  column "step_name" of relation "exeris_saga_state" already exists, skipping
+ALTER TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v5_flow_saga_state.sql:66: NOTICE:  column "definition_version" of relation "exeris_saga_state" already exists, skipping
+ALTER TABLE
+psql:/home/ubuntu/exeris-benchmarks/runtime/db/seed/v5_flow_saga_state.sql:72: NOTICE:  column "compensation_step_names" of relation "exeris_saga_state" already exists, skipping
+ALTER TABLE
+COMMIT
+[seed-apply] v5_flow_saga_state.sql — done.
+[seed-apply] All migrations applied.
+[step 4/9] Verifying seed...
+SEED VERIFIED: users=1000 entities=1000 relational fan-out OK, migration V1
+[diag] Capturing PostgreSQL diagnostics...
+[step 5/9] Capturing environment...
+[step 5/9] Role env captures: roles/db/env.json roles/loadgen/env.json roles/sut/env.json
+[step 5/9] Measuring clock offsets between the role hosts...
+[step 6/9] Ensuring benchmark target app is available...
+[step 6/9] Starting kernel-version axis arm H (exeris-k0132-j25) on port 9030, JDK /opt/jdk25
+[step 6/9] pgjdbc fairness params (identical on every arm): preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false
+[step 6/9] Waiting for target readiness (<=60s)...
+[step 6/9] Arm identity verified -> results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/arm-identity.txt
+[step 6/9] Endpoint preflight status: 200 (ready after 1 attempt(s))
+[step 6/9] Payload preflight preview (/api/v1/user?id=1):
+{"id":"1","username":"user_1"}
+[step 6/9] Warmup (300s, driver=wrk)...
+[step 6.5/9] Resetting pg_stat_statements counters before measurement...
+[step 6.6/9] Starting target resource sampler on the SUT host for pid=42098 (local file, collected after the window)
+[step 7/9] Measuring (900s)...
+[step 7/9] Load driver on this host: cd '/home/ubuntu/exeris-benchmarks' && WRK_REQUEST_PATH='/api/v1/user?id=1' 'wrk' '-t' '4' '-c' '128' '-d' '900s' '--script' 'scenarios/entity-read-by-id/wrk.lua' '--latency' 'http://exb2-sut.redacted:9030/api/v1/user?id=1'
+Running 15m test @ http://exb2-sut.redacted:9030/api/v1/user?id=1
+  4 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     3.90ms    4.29ms  81.81ms   87.87%
+    Req/Sec    11.17k   440.37    14.08k    71.35%
+  Latency Distribution
+     50%    2.43ms
+     75%    3.76ms
+     90%    9.34ms
+     99%   21.41ms
+  40006382 requests in 15.00m, 4.66GB read
+Requests/sec:  44450.27
+Transfer/sec:      5.30MB
+[entity-read-by-id] driver raw output saved: results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/driver-wrk.log
+[step 7.5/9] Summarizing target resource usage on the SUT host -> results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/resource-metrics.json
+  footprint snapshot [measurement-end]: smaps=footprint-smaps-measurement-end.txt.gz nmt=unavailable_nmt_not_enabled_at_launch (direct)
+[step 7.5/9] Capturing pg_stat_statements post-measurement snapshot...
+[step 8/9] Writing result artifact...
+[step 8/9] Role gates: role_commits_equal=pass guest_steal=pass clocks_close=pass overall=pass -> results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/role-gates.json
+[step 8/9] Load-generator CPU over the measurement window: 11.347185440726811 % of 8 CPUs, busiest 26.385310365778192 %
+[step 8/9] Resource sampler CPU on the SUT host: 20.11 s over 900.334 s = 0.5584038812263005 % of 4 CPUs -> results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/orchestrator-cost.json
+[step 9/9] Validating result artifact against schema...
+Schema validation PASSED (python3+jsonschema)
+[step 9/9] Schema validation PASSED
+Target resource usage (measurement window): results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default/resource-metrics.json
+Done. claim_scope=exploratory -> exploratory | results in results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default
+Done. claim_scope=exploratory -- results in results/raw/host-memory-control/lab-pve-vm-amd64/20261230-three-armH-light/3-heap-default
+[cleanup] Stopping benchmark target app (pid=42098)...
+[cleanup] Stopping benchmark DB...

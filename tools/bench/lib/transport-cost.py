@@ -5,7 +5,8 @@ transport-cost.py trial <trial-dir> <request-bytes> <rate> <clk-tck>   writes <t
 transport-cost.py syscalls <dir> <requests per second>                 writes <dir>/syscalls-per-request.json
 transport-cost.py series <trial-dir>                                   writes <trial-dir>/series.csv from samples/*
 transport-cost.py summary <run-dir>                                    writes <run-dir>/DIAGNOSTIC.md
-transport-cost.py vhost <run-dir> <samples>                            adds the host's vhost time per request
+transport-cost.py vhost <run-dir> [role=]<samples>...                  adds the host's vhost time per request
+                                                                       and the clock of the SUT's host cores
     <samples> is the output of `pve-thread-layout.sh cpu-time`, taken on the host over the whole run
 
 Inputs of a trial, all read on the target's host:
@@ -264,22 +265,24 @@ def trial(directory, request_bytes, rate, clk_tck):
     }, open(os.path.join(directory, "diagnostic.json"), "w"), indent=2)
 
 
-def vhost(directory, samples):
-    """CPU time of each guest's vhost threads, which the guest does not see, over the CPU window."""
-    clk_tck, series = None, {}
-    for line in open(samples):
-        f = line.split()
-        if line.startswith("# host-virtio-cpu v1"):
-            clk_tck = int(re.search(r"clk_tck=(\d+)", line).group(1))
-        elif len(f) == 9 and f[0] == "sample":
-            series.setdefault(f[3], []).append((int(f[1]), int(f[4]), int(f[5]), f[8]))
-    if not clk_tck or not series:
-        sys.exit("ERROR: no output of pve-thread-layout.sh cpu-time in " + samples)
-    for path in sorted(glob.glob(os.path.join(directory, "*", "diagnostic.json"))):
+def vhost(directory, *samples):
+    """CPU time of each guest's vhost threads, which the guest does not see, over the CPU window; and the
+    clock of the target's host cores. With the roles on three hosts: sut=<log> db=<log> loadgen=<log>."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import host_samples
+    logs = host_samples.by_role(samples)
+    rows_of = {role: [(int(f[1]), int(f[4]), int(f[5]), f[8]) for f in log["samples"][role]] for role, log in logs.items()}
+    trials = sorted(glob.glob(os.path.join(directory, "*", "diagnostic.json")))
+    of_series = sorted(glob.glob(os.path.join(directory, "*", "samples", "*", "diagnostic.json")))
+    if not trials and not of_series:
+        sys.exit("ERROR: no trial")
+    unclocked = 0
+    for path in trials + of_series:
         t = json.load(open(path))
         start, end = t["window_us"]
         out = {}
-        for role, rows in series.items():
+        for role, rows in rows_of.items():
+            clk_tck = logs[role]["clk_tck"]
             first = max((i for i, r in enumerate(rows) if r[0] <= start), default=None)
             last = min((i for i, r in enumerate(rows) if r[0] >= end), default=None)
             used = rows[first:last + 1] if first is not None and last is not None else []
@@ -292,8 +295,16 @@ def vhost(directory, samples):
             ticks = at(end, used[-2], used[-1]) - at(start, used[0], used[1])
             out[role] = round(ticks / clk_tck * 1e6 / t["requests"], 2)
         t["host_vhost_us_per_request"] = out
+        t["sut_clock"] = host_samples.sut_clock(logs, start, end, (t.get("guest_cpus") or {}).get("sut"))
+        t["host_interrupts"] = {role: host_samples.host_interrupts(log, start, end, t["requests"]) for role, log in logs.items()}
+        unclocked += t["sut_clock"]["status"] != "measured"
         json.dump(t, open(path, "w"), indent=2)
-    summary(directory)
+    if unclocked:
+        print(f"CLOCK NOT RECORDED in {unclocked} of {len(trials + of_series)} window(s)")
+    for one in sorted({os.path.dirname(os.path.dirname(os.path.dirname(p))) for p in of_series}):
+        series(one)
+    if trials:
+        summary(directory)
 
 
 def series(directory):
@@ -301,6 +312,8 @@ def series(directory):
     samples = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(directory, "samples", "*", "diagnostic.json")))]
     if not samples:
         sys.exit("ERROR: no sample")
+    clocked = any("sut_clock" in t for t in samples)
+    out[0] += ",sut_clock_mhz" if clocked else ""
     for t in samples:
         calls = t["syscalls_per_request"]
         out.append(",".join(str(x) for x in (
@@ -310,7 +323,8 @@ def series(directory):
                                                             for n in ("voluntary", "migrations")), t.get("connections_per_selector", ""),
             t.get("generator", ""), *(t.get("arrivals", {}).get(n, "") for n in ("dispersion_per_1ms", "share_of_gaps_up_to_20us")),
             t.get("client_connections_used", ""), t.get("schedule_lag", {}).get("gate", ""),
-            {True: "yes", False: "no"}.get(t.get("schedule_lag", {}).get("latency", {}).get("valid"), ""))))
+            {True: "yes", False: "no"}.get(t.get("schedule_lag", {}).get("latency", {}).get("valid"), ""),
+            *([t.get("sut_clock", {}).get("mean_mhz", "")] if clocked else []))))
     open(os.path.join(directory, "series.csv"), "w").write("\n".join(out) + "\n")
 
 
@@ -353,6 +367,8 @@ def summary(directory):
             if all("host_vhost_us_per_request" in t for t in own):
                 table += [(f"Host vhost threads of the {r} guest, us", lambda t, r=r: t["host_vhost_us_per_request"][r])
                           for r in own[0]["host_vhost_us_per_request"]]
+            if any(t.get("sut_clock", {}).get("status") == "measured" for t in own):
+                table += [("Clock of the target's host cores, MHz (not per request)", lambda t: t.get("sut_clock", {}).get("mean_mhz", "-"))]
             out += [f"## {server}, {rate} requests/s", "",
                     "| Per request | " + " | ".join(f"trial {t['trial']}" for t in own) + " |",
                     "|---|" + "---:|" * len(own)]
@@ -367,6 +383,6 @@ elif sys.argv[1] == "syscalls":
 elif sys.argv[1] == "series":
     series(sys.argv[2])
 elif sys.argv[1] == "vhost":
-    vhost(*sys.argv[2:4])
+    vhost(*sys.argv[2:])
 else:
     summary(sys.argv[2])

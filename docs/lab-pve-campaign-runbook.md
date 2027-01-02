@@ -201,8 +201,16 @@ in the gap are left without this figure:
 ssh root@pve3 'bash -s -- cpu-time' < scripts/pve-thread-layout.sh >> <name>-host-cpu.txt
 ```
 
+The same log holds the clock of every host CPU, labelled with the CPU's number, and the host's interrupt
+time. **Take it for every run, fixed-rate as well as campaign:** the clock of the SUT's cores depends on
+how busy the rest of the host is, so CPU per request compares work only between windows at equal clocks.
+With the roles on three hosts take one log on each.
+
 After the last copy-off, `scripts/attach-host-virtio-cpu.sh <local campaign dir> <name>-host-cpu.txt`
-writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`. The windows are matched by
+writes `host-virtio-cpu.json` beside each trial's `resource-metrics.json`, with the mean clock of the SUT's
+cores in the window as `sut_clock`. For three hosts give `sut=<log> db=<log> loadgen=<log>`. A fixed-rate
+diagnostic takes the same logs with `tools/bench/lib/transport-cost.py vhost <run dir> <log>...`. Both
+print `CLOCK NOT RECORDED` for windows without a clock. The windows are matched by
 clock, so `pve3` must be time-synchronised as well (`timedatectl show -p NTPSynchronized`).
 
 ### Step 1: debug contracts

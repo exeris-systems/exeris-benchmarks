@@ -98,4 +98,36 @@ import json, sys
 d = json.load(open(sys.argv[1])); s = d["host_side"]["sut"]
 sys.exit(not (d["status"] == "measured" and 0.7 < s["vhost_mean_cores"] < 1.1 and s["thread_layout_ok"]))
 PY
+# The clock carries its CPU number: cpu1, cpu10 and cpu2 are listed in an order that depends on the locale.
+for c in 0 1 2 3 10; do mkdir -p "$T/cpu/cpu$c/cpufreq"; echo "$((c + 1))000000" > "$T/cpu/cpu$c/cpufreq/scaling_cur_freq"; done
+PVE_CPU_DIR="$T/cpu" timeout 7 bash $L cpu-time > "$T/clocked" || true
+grep -q '^# layout 990 sut 0,1$' "$T/clocked" || fail "no CPU list of the layout: $(head -2 "$T/clocked")"
+for c in 0 1 2 3 10; do grep -qE "^clock [0-9]+ .*\b$c:$((c + 1))000000( |$)" "$T/clocked" || fail "CPU $c has another CPU's clock"; done
+grep -qE '^host [0-9]+( [0-9]+){8,}$' "$T/clocked" || fail "no host CPU line"
+python3 - "$T" <<'PY'
+import json, sys
+t = sys.argv[1]
+text = open(t + "/clocked").read()
+rows = [l.split() for l in text.splitlines() if l.startswith("sample")]
+json.dump({"window": {"start_epoch_ms": int(rows[1][1]) // 1000 + 100, "end_epoch_ms": int(rows[-2][1]) // 1000 + 100}},
+          open(t + "/campaign/t/orchestrator-cost.json", "w"))
+for name, roles in (("other-host", ("sut", "db", "loadgen")),):   # a second host with idle guests of every role
+    with open(f"{t}/{name}", "w") as f:
+        f.write("# host-virtio-cpu v1 clk_tck=100 host=x\n")
+        for r in rows:
+            for role in roles:
+                f.write(" ".join(["sample", r[1], "1", role, "5", "1", "0", "0", "ok"]) + "\n")
+PY
+scripts/attach-host-virtio-cpu.sh "$T/campaign" "$T/clocked" "$T/other-host" >/dev/null 2>"$T/err" && fail "took one role from two logs"
+grep -q "samples of sut in two logs" "$T/err" || fail "two logs of one role: $(cat "$T/err")"
+scripts/attach-host-virtio-cpu.sh "$T/campaign" "sut=$T/clocked" "db,loadgen=$T/other-host" > "$T/out" || fail "attach from two hosts: $(cat "$T/out")"
+grep -q "CLOCK NOT RECORDED" "$T/out" && fail "the clock was not attached"
+python3 - "$T/campaign/t/host-virtio-cpu.json" <<'PY' || fail "clock of the SUT's cores"
+import json, sys
+d = json.load(open(sys.argv[1])); c = d["sut_clock"]
+sys.exit(not (d["status"] == "measured" and c["mean_mhz"] == 1500 and c["per_cpu_mean_mhz"] == {"0": 1000, "1": 2000}
+              and d["host_interrupts"]["sut"]["status"] == "measured"))
+PY
+scripts/attach-host-virtio-cpu.sh "$T/campaign" "sut,db,loadgen=$T/other-host" > "$T/out" || fail "attach without a clock"
+grep -q "CLOCK NOT RECORDED in 1 of 1" "$T/out" || fail "a missing clock goes unnoticed"
 echo "PASS: thread layout, gate and host CPU samples"

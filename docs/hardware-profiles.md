@@ -375,7 +375,9 @@ enforces the same set for this profile id.
 packet of a guest, and their CPU time is charged to no guest. `pve-thread-layout.sh cpu-time`
 samples it on the host during a campaign, and `scripts/attach-host-virtio-cpu.sh` stores the
 part inside each measurement window as `host-virtio-cpu.json` beside the trial's
-`resource-metrics.json`. The two are reported side by side and never summed.
+`resource-metrics.json`. The two are reported side by side and never summed. The same file holds
+`sut_clock`, the clock of the SUT's host cores in the window: they boost higher when the other guests
+of the host are idle, so a topology that moves those guests away also changes the clock.
 
 A run with the roles on separate hosts also records per trial `role-topology.json`,
 `role-gates.json` (`role_commits_equal`, `guest_steal`, `clocks_close`, under

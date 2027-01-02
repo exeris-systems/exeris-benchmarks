@@ -1,0 +1,25 @@
+{
+  "schema_version": "1",
+  "mode": "single-arm",
+  "step_status": "usable",
+  "reasons": [],
+  "execution_class": "exploratory",
+  "comparison_policy": "forbidden",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "three-host-lan-1g",
+  "orchestrator_role": "loadgen",
+  "contract_key": "light",
+  "contract_id": "fixed_contract_lab_lan1g_h1_single_read_v1",
+  "leg": null,
+  "order": "solo",
+  "run": 4,
+  "track_id": "track-lab-light-arm_H-solo-04",
+  "arms": {
+    "target-a": {
+      "target_id": "exeris-k0132-j25",
+      "result_ref": "target-a/result.json",
+      "runner_exit": 0,
+      "gates_overall": "pass"
+    }
+  }
+}

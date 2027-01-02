@@ -1,0 +1,28 @@
+{
+  "schema_version": "1",
+  "redacted_at": "2027-01-02T08:41:53Z",
+  "files_checked": 84,
+  "files_changed": 44,
+  "classes": [
+    {
+      "class": "network-address",
+      "replacements": [
+        "exb2-db.redacted",
+        "exb2-gen.redacted",
+        "exb2-sut.redacted"
+      ],
+      "files": 16,
+      "occurrences": 112
+    },
+    {
+      "class": "host-name",
+      "replacements": [
+        ""
+      ],
+      "files": 40,
+      "occurrences": 140
+    }
+  ],
+  "checksums_after_redaction": "post-redaction.sha256",
+  "note": "Only the listed identifiers were replaced; no other byte differs from the tool output. Checksum files made before redaction describe the files before it."
+}

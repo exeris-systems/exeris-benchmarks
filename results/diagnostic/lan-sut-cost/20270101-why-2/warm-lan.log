@@ -1,0 +1,14 @@
+Running 4m test @ http://exb-sut.redacted:9030/api/v1/user?id=1
+  4 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     3.63ms    5.52ms 363.62ms   92.11%
+    Req/Sec    11.92k     0.99k   13.24k    97.47%
+  Latency Distribution
+     50%    2.28ms
+     75%    3.41ms
+     90%    8.00ms
+     99%   18.84ms
+  11390193 requests in 4.00m, 1.33GB read
+  Non-2xx or 3xx responses: 2
+Requests/sec:  47453.46
+Transfer/sec:      5.66MB

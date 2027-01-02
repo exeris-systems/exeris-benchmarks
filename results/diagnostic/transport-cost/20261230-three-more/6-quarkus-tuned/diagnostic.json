@@ -1,0 +1,89 @@
+{
+  "kind": "diagnostic",
+  "label": "DIAGNOSTIC ONLY - not a benchmark result, not a comparison",
+  "diagnostic_mode": "transport-cost",
+  "comparison_eligible": false,
+  "server": "quarkus-tuned",
+  "trial": 6,
+  "endpoint": "GET /api/v1/user?id=1",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "single-host-vm-bridge",
+  "workload_contract": "fixed_contract_lab_pve_h1_single_read_v1",
+  "guest_cpus": {
+    "sut": "0-3",
+    "db": "0-7",
+    "loadgen": "0-7"
+  },
+  "body_sha256": "7fdbd212789a58e13362de071dd5b7576f5971f55300d6aae265c29f37b227e0",
+  "jar_sha256": "a92c807917c8f4953da29b842df79157d901278b9cf47c39a74c1e5dadd9195e",
+  "command_line": "/opt/jdk25/bin/java -jar targets/quarkus-benchmark-app-tuned/target/quarkus-benchmark-app-tuned-1.0.0-SNAPSHOT-runner.jar ",
+  "warmup_errors": "",
+  "window_us": [
+    1798662204681056,
+    1798662324708963
+  ],
+  "requested_rate": 20000,
+  "achieved_rate": 19999.8,
+  "window_seconds": 120.028,
+  "requests": 2400538,
+  "syscall_window_seconds": 120.001,
+  "client_connections": 128,
+  "db_connections": [
+    128,
+    128
+  ],
+  "client_side_per_request": {
+    "segments_sent": 1.0,
+    "segments_received": 1.0,
+    "segments_with_data_sent": 1.0,
+    "segments_with_data_received": 1.0,
+    "segments_without_data_sent": 0.0,
+    "bytes_sent": 115.0,
+    "bytes_received": 60.0
+  },
+  "database_side_per_request": {
+    "segments_sent": 3.0113,
+    "segments_received": 3.0,
+    "segments_with_data_sent": 2.0,
+    "segments_with_data_received": 3.0,
+    "segments_without_data_sent": 1.0113,
+    "bytes_sent": 91.0,
+    "bytes_received": 94.0
+  },
+  "syscalls_per_request": {
+    "total": 13.9462,
+    "by_name": {
+      "read": 4.0639,
+      "epoll_ctl": 2.5234,
+      "write": 2.0881,
+      "epoll_wait": 1.5718,
+      "futex": 1.5352,
+      "sendto": 1.0001,
+      "recvfrom": 1.0001,
+      "epoll_pwait2": 0.1591,
+      "clock_nanosleep": 0.0001,
+      "sched_yield": 0.0001,
+      "poll": 0.0,
+      "other": 0.0042
+    }
+  },
+  "cpu_us_per_request": {
+    "user": 59.44,
+    "system": 73.6
+  },
+  "target_cpus": {
+    "us_per_request": {
+      "user": 61.1,
+      "system": 47.73,
+      "irq": 0.0,
+      "softirq": 31.36
+    },
+    "busy_pct": 69.16,
+    "steal_pct": 0.17
+  },
+  "host_vhost_us_per_request": {
+    "sut": 31.55,
+    "db": 31.04,
+    "loadgen": 8.53
+  }
+}

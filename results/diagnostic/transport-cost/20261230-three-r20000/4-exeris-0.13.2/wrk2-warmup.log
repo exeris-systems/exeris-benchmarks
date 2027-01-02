@@ -1,0 +1,12 @@
+Running 1m test @ http://exb2-sut.redacted:9030/api/v1/user?id=1
+  4 threads and 128 connections
+  Thread calibration: mean lat.: 163.097ms, rate sampling interval: 1296ms
+  Thread calibration: mean lat.: 165.516ms, rate sampling interval: 1310ms
+  Thread calibration: mean lat.: 169.773ms, rate sampling interval: 1416ms
+  Thread calibration: mean lat.: 157.312ms, rate sampling interval: 1304ms
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     1.08ms  469.55us   9.41ms   64.59%
+    Req/Sec     5.00k     2.12     5.01k    86.58%
+  1198485 requests in 1.00m, 142.87MB read
+Requests/sec:  19974.51
+Transfer/sec:      2.38MB

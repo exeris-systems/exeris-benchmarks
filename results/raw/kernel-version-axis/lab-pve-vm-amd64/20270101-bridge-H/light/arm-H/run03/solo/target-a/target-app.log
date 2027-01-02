@@ -1,0 +1,87 @@
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.community.config.CommunityConfigProvider lambda$kernelSettings$0
+INFO: CommunityConfigProvider: KernelSettings resolved — profile=prod
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.config.DynamicConfigFileWatcher forRegistry
+INFO: DynamicConfigFileWatcher: config dir '/etc/exeris/config' does not exist — hot-reload disabled
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator initialize
+INFO: ╔══════════════════════════════════════════════╗
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator initialize
+INFO: ║    Exeris Subsystem Orchestrator (L0)       ║
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator initialize
+INFO: ╚══════════════════════════════════════════════╝
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator initialize
+INFO: Selector=[persistence, crypto, http], FailurePolicy=FAIL_FAST
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemRegistryLoader loadRegistry
+INFO:   SubsystemProvider: exeris-kernel-community (priority=0)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator discoverSelected
+INFO: 12 subsystem(s) in registry: [memory, crypto, security, persistence, events, graph, transport, http, websocket, flow, scheduling, storage]
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator discoverSelected
+INFO: Selector resolved 4 subsystem(s): memory, crypto, persistence, http
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator sortAndAdoptTopologicalOrder
+INFO: Init order: memory -> crypto -> http -> persistence
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   init [memory] (phase=FOUNDATION)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [memory] provider bindings composed
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [memory] initialized (7 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   init [crypto] (phase=SERVICES)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [crypto] provider bindings composed
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [crypto] initialized (81 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   init [http] (phase=RUNTIME)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [http] provider bindings composed
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [http] initialized (115 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   init [persistence] (phase=SERVICES)
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [persistence] provider bindings composed
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doInitialize
+INFO:   [persistence] initialized (186 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator initialize
+INFO: INITIALIZED — 4 subsystem(s) in 410 ms
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator start
+INFO: Starting 4 subsystem(s)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator startSequential
+INFO: Phase FOUNDATION: sequential start (1 subsystem(s))
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   start [memory] (profile=prod)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   [memory] started (7 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator startParallel
+INFO: Phase SERVICES: start in dependency rounds (2 subsystem(s))
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   start [crypto] (profile=prod)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   [crypto] started (4 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   start [persistence] (profile=prod)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   [persistence] started (7 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator startParallel
+INFO: Phase RUNTIME: start in dependency rounds (1 subsystem(s))
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   start [http] (profile=prod)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.transport.syscall.CoreSyscallLoader loadPosix
+INFO: [CoreSyscallLoader] Resolving POSIX Berkeley socket symbols via FFM defaultLookup
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.transport.syscall.CoreSyscallLoader loadPosix
+INFO: [CoreSyscallLoader] POSIX socket handles resolved successfully
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.community.transport.NativeTcpCarrier <init>
+INFO: [NativeTcpCarrier] Community socket backend mode=auto, active=posix-hybrid, ffmArmed=true - Core socket seam armed for plain TCP traffic; selector ownership and NIO fallback remain intact.
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.jctools.util.UnsafeAccess (file:/home/ubuntu/exeris-benchmarks/targets/_staging/exeris-community-app-k0.13.2-r25.jar)
+WARNING: Please consider reporting this to the maintainers of class org.jctools.util.UnsafeAccess
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator doStart
+INFO:   [http] started (81 ms)
+Jan 01, 2027 3:15:51 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator start
+INFO: STARTED in 105 ms
+Jan 01, 2027 3:36:28 PM eu.exeris.kernel.core.bootstrap.SubsystemOrchestrator shutdown
+INFO: Shutting down 4 subsystem(s)

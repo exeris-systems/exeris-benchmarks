@@ -1,0 +1,90 @@
+{
+  "kind": "diagnostic",
+  "label": "DIAGNOSTIC ONLY - not a benchmark result, not a comparison",
+  "diagnostic_mode": "transport-cost",
+  "comparison_eligible": false,
+  "server": "exeris-0.13.2",
+  "trial": 4,
+  "endpoint": "GET /api/v1/user?id=1",
+  "hardware_profile": "lab-pve-vm-amd64",
+  "topology": "single-host-vm-bridge",
+  "workload_contract": "fixed_contract_lab_pve_h1_single_read_v1",
+  "guest_cpus": {
+    "sut": "0-3",
+    "db": "0-7",
+    "loadgen": "0-7"
+  },
+  "body_sha256": "7fdbd212789a58e13362de071dd5b7576f5971f55300d6aae265c29f37b227e0",
+  "jar_sha256": "94fa2d9508fd1bbcdc6fd25827a7f03a9f27027e3456cc40bc06901a73eb14e6",
+  "command_line": "/opt/jdk25/bin/java --add-opens java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED --enable-native-access=ALL-UNNAMED -jar targets/_staging/exeris-community-app-k0.13.2-r25.jar ",
+  "warmup_errors": "",
+  "window_us": [
+    1798653718831063,
+    1798653838851882
+  ],
+  "requested_rate": 20000,
+  "achieved_rate": 19999.8,
+  "window_seconds": 120.021,
+  "requests": 2400394,
+  "syscall_window_seconds": 120.001,
+  "client_connections": 128,
+  "db_connections": [
+    105,
+    105
+  ],
+  "client_side_per_request": {
+    "segments_sent": 1.0,
+    "segments_received": 1.0,
+    "segments_with_data_sent": 1.0,
+    "segments_with_data_received": 1.0,
+    "segments_without_data_sent": 0.0,
+    "bytes_sent": 125.0,
+    "bytes_received": 60.0
+  },
+  "database_side_per_request": {
+    "segments_sent": 2.0002,
+    "segments_received": 2.0002,
+    "segments_with_data_sent": 2.0002,
+    "segments_with_data_received": 2.0002,
+    "segments_without_data_sent": 0.0,
+    "bytes_sent": 106.0,
+    "bytes_received": 95.0
+  },
+  "syscalls_per_request": {
+    "total": 16.4518,
+    "by_name": {
+      "read": 3.9982,
+      "futex": 2.9452,
+      "epoll_ctl": 2.7762,
+      "epoll_wait": 2.7302,
+      "write": 2.0002,
+      "recvfrom": 1.0,
+      "sendto": 1.0,
+      "poll": 0.0002,
+      "clock_nanosleep": 0.0,
+      "sched_yield": 0.0,
+      "madvise": 0.0,
+      "mprotect": 0.0,
+      "other": 0.0016
+    }
+  },
+  "cpu_us_per_request": {
+    "user": 28.16,
+    "system": 67.7
+  },
+  "target_cpus": {
+    "us_per_request": {
+      "user": 26.52,
+      "system": 45.58,
+      "irq": 0.0,
+      "softirq": 28.56
+    },
+    "busy_pct": 51.97,
+    "steal_pct": 0.169
+  },
+  "host_vhost_us_per_request": {
+    "sut": 24.36,
+    "db": 21.06,
+    "loadgen": 8.21
+  }
+}

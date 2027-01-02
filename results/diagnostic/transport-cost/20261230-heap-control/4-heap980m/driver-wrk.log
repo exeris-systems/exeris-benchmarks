@@ -1,0 +1,16 @@
+# driver: wrk  protocol: h1  transport: network-h1  tls: off
+# command: bash -c cd '/home/ubuntu/exeris-benchmarks' && WRK_REQUEST_PATH='/api/v1/user?id=1' 'wrk' '-t' '4' '-c' '128' '-d' '900s' '--script' 'scenarios/entity-read-by-id/wrk.lua' '--latency' 'http://exb2-sut.redacted:9030/api/v1/user?id=1'
+
+Running 15m test @ http://exb2-sut.redacted:9030/api/v1/user?id=1
+  4 threads and 128 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency     3.84ms    4.21ms 247.86ms   87.82%
+    Req/Sec    11.27k   457.66    13.77k    71.97%
+  Latency Distribution
+     50%    2.39ms
+     75%    3.83ms
+     90%    9.16ms
+     99%   20.82ms
+  40387621 requests in 15.00m, 4.70GB read
+Requests/sec:  44873.71
+Transfer/sec:      5.35MB

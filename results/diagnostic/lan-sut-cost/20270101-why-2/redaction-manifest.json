@@ -1,0 +1,18 @@
+{
+  "schema_version": "1",
+  "redacted_at": "2027-01-02T08:41:54Z",
+  "files_checked": 105,
+  "files_changed": 14,
+  "classes": [
+    {
+      "class": "network-address",
+      "replacements": [
+        "exb-sut.redacted"
+      ],
+      "files": 14,
+      "occurrences": 14
+    }
+  ],
+  "checksums_after_redaction": "post-redaction.sha256",
+  "note": "Only the listed identifiers were replaced; no other byte differs from the tool output. Checksum files made before redaction describe the files before it."
+}

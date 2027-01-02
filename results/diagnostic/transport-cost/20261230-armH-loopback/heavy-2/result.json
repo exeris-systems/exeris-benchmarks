@@ -1,0 +1,82 @@
+{
+  "schema_version": "1",
+  "run_id": "entity-read-by-id-20261230-151134-5b25d7bf9",
+  "timestamp": "2026-12-30T15:11:34Z",
+  "scenario": "entity-read-by-id",
+  "tool": "wrk",
+  "env_ref": "/home/ubuntu/out/armH/heavy-2/env.json",
+  "claim_scope": "exploratory",
+  "execution_class": "exploratory",
+  "comparison_axis": "within-tier",
+  "runner_status": "success",
+  "reproducibility_status": "complete",
+  "final_reason": "ok",
+  "transport_mode": "loopback-h1",
+  "tls": {
+    "enabled": false
+  },
+  "target": {
+    "repo": "exeris-benchmarks",
+    "version": "exeris-k0132-j25",
+    "tier": "community",
+    "mode": "baseline-db",
+    "protocol": "h1",
+    "commit_sha": "5b25d7bf94c36b090b89c5c54e907a7973486c6f",
+    "arm": {
+      "target_id": "exeris-k0132-j25",
+      "arm": "H",
+      "staged_jar": "targets/_staging/exeris-community-app-k0.13.2-r25.jar",
+      "staged_jar_sha256": "94fa2d9508fd1bbcdc6fd25827a7f03a9f27027e3456cc40bc06901a73eb14e6",
+      "kernel_group_id": "eu.exeris",
+      "kernel_version": "0.13.2",
+      "jdk_version": "25.0.4+7-LTS",
+      "jvm_flags": [
+        "--add-opens",
+        "java.base/sun.nio.ch=ALL-UNNAMED",
+        "--add-opens",
+        "java.base/java.io=ALL-UNNAMED",
+        "--enable-native-access=ALL-UNNAMED"
+      ],
+      "jdbc_params": "preferQueryMode=extended&prepareThreshold=1&defaultRowFetchSize=0&adaptiveFetch=false"
+    }
+  },
+  "seed_ref": {
+    "manifest_version": "1",
+    "scenario_id": "entity-read-by-id",
+    "schema_migration_version": "V1",
+    "entity_count": 1000,
+    "verified": true
+  },
+  "run_config": {
+    "duration_seconds": 120,
+    "warmup_seconds": 60,
+    "threads": 4,
+    "connections": 128,
+    "backend_network_mode": "bridge",
+    "endpoint_path": "/api/v1/users",
+    "contract_id": "fixed_contract_lab_loopback_h1_v1",
+    "metadata": {
+      "hardware_profile": "lab-pve-vm-amd64"
+    }
+  },
+  "metrics": {
+    "throughput_rps": 12602.81,
+    "latency_mean_us": 10160.000000,
+    "latency_stdev_us": 1850.000000,
+    "latency_max_us": 110700.000000,
+    "latency_p50_us": 10060.000000,
+    "latency_p75_us": 11100.000000,
+    "latency_p90_us": 12330.000000,
+    "latency_p99_us": 15130.000000,
+    "total_requests": 1512797,
+    "total_errors": 0,
+    "error_rate_pct": 0.000000
+  },
+  "notes": "backendMode=default-vt targetRuntimeEffective=community targetBuild=jvm cpuAffinity=0-3 clientCpuAffinity=12-19",
+  "tags": [
+    "backend-mode:default-vt",
+    "target-runtime-effective:community",
+    "target-build:jvm"
+  ],
+  "raw_output": "Running 2m test @ http://localhost:9030/api/v1/users\n  4 threads and 128 connections\n  Thread Stats   Avg      Stdev     Max   +/- Stdev\n    Latency    10.16ms    1.85ms 110.70ms   74.24%\n    Req/Sec     3.17k    91.01     3.52k    75.50%\n  Latency Distribution\n     50%   10.06ms\n     75%   11.10ms\n     90%   12.33ms\n     99%   15.13ms\n  1512797 requests in 2.00m, 12.96GB read\nRequests/sec:  12602.81\nTransfer/sec:    110.60MB\n"
+}
